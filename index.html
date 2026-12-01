@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="Percorsi per scooter a Milano: corsie riservate, zone a traffico limitato, pavé." />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>ScooterMI</title>
+</head>
+<body>
+  <div id="map"></div>
+
+  <header id="bar">
+    <div class="brand">
+      <span class="dot"></span>
+      <span>ScooterMI</span>
+    </div>
+
+    <div class="controls">
+      <div class="seg" id="seg-vehicle" role="group" aria-label="Mezzo">
+        <button data-v="cc50">50</button>
+        <button data-v="cc125plus" class="on">125+</button>
+      </div>
+      <button id="btn-theme" class="icon" title="Tema" aria-label="Cambia tema">◐</button>
+    </div>
+  </header>
+
+  <div id="searchbar">
+    <input id="q" type="search" placeholder="Cerca una via, una piazza…" autocomplete="off" spellcheck="false" />
+    <button id="btn-clear" class="icon" hidden aria-label="Cancella">×</button>
+    <div id="results" hidden></div>
+  </div>
+
+  <div id="hint" hidden></div>
+
+  <footer id="dock">
+    <div class="field" id="field-a" data-arm="start">
+      <span class="badge a">A</span>
+      <span class="txt">Tocca la mappa</span>
+    </div>
+    <div class="field" id="field-b" data-arm="end">
+      <span class="badge b">B</span>
+      <span class="txt">Tocca la mappa</span>
+    </div>
+    <button id="btn-go" disabled>Calcola</button>
+  </footer>
+
+  <section id="summary" hidden>
+    <div class="sum-head">
+      <div>
+        <strong id="sum-time">—</strong>
+        <span id="sum-dist"></span>
+      </div>
+      <button id="sum-close" class="icon" aria-label="Chiudi">×</button>
+    </div>
+    <div class="sum-tags" id="sum-tags"></div>
+    <div id="sum-warn"></div>
+    <div class="sum-pave">
+      <label for="pave">Pavé</label>
+      <div class="seg small" id="seg-pave">
+        <button data-p="ignore">Non importa</button>
+        <button data-p="ifLong" class="on">Se possibile</button>
+        <button data-p="never">Sempre</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="loading" hidden><div class="spinner"></div><p id="loading-txt">Carico la mappa…</p></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

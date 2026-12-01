@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ScooterMI">
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+  <circle cx="146" cy="336" r="56" fill="none" stroke="#4ade80" stroke-width="26"/>
+  <circle cx="366" cy="336" r="56" fill="none" stroke="#4ade80" stroke-width="26"/>
+  <path d="M146 336h78l42-136h72" fill="none" stroke="#e2e8f0" stroke-width="26"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M330 200h52" stroke="#4ade80" stroke-width="26" stroke-linecap="round"/>
+</svg>

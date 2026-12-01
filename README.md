@@ -1,0 +1,113 @@
+# ScooterMI
+
+Percorsi per scooter e moto a Milano, pensati per sfruttare le **corsie riservate**
+dove la moto è ammessa, evitare il **pavé** e avvisare quando si entra in
+**Area B / Area C**.
+
+Il calcolo del percorso gira **interamente nel browser**: nessun server, nessuna
+API a pagamento, nessuna chiave. Il sito è una PWA installabile: si apre una
+volta, resta in cache e funziona anche con la rete ballerina.
+
+---
+
+## Come funziona
+
+1. Al primo avvio scarica `data/graph.bin` (~9 MB, ~3 MB compressi): è il grafo
+   stradale di Milano, 308.547 nodi e 462.859 archi entro 13 km dal Duomo,
+   costruito dall'estratto OSM della Lombardia.
+2. Ogni arco porta con sé velocità, nome della via, se è **pavé**, se è
+   **corsia riservata con moto ammessa** e se è **autostrada/tangenziale**.
+3. Il percorso è un A\* sul grafo, con costi diversi per 50 cc e 125+.
+4. Le zone Area B / Area C vengono caricate come poligoni e il percorso viene
+   controllato punto per punto: se ci entra, compare un avviso.
+
+Tutto il resto è MapLibre con la cartografia gratuita di OpenFreeMap.
+
+---
+
+## Dati e regole
+
+| Cosa | Fonte | Note |
+|---|---|---|
+| Corsie riservate | DD 8556 del 02/10/2026, Allegato 2 | 198 tratti, 86 con moto ammessa (43%). Erede di DD 7633/2025 e DD 6004/2023 |
+| Area B / Area C / ZTL | Geometrie del Comune di Milano (DS51) | 217 poligoni, di cui 1 Area B e 1 Area C |
+| Pavé | OSM `surface=sett/paving_stones/...` | ~25% della rete dentro Area C |
+| Rete stradale | Estratto OSM Lombardia | Aggiornato all'ultima estrazione disponibile |
+
+**Mezzi.** Un solo interruttore: 50 cc oppure 125+. Con 50 cc le autostrade e le
+tangenziali vengono escluse; con 125+ sono percorribili (art. 175 c.2-bis CdS,
+come modificato dalla L. 177/2024).
+
+**Pavé.** Tre modalità:
+
+- *Non importa* — il pavé non entra nel costo.
+- *Se possibile* — un tratto in pavé conta come fastidio solo se supera i 100 m
+  consecutivi (penalità 3×); sotto quella soglia il costo cresce dell'1%.
+- *Sempre* — ogni metro di pavé costa 6×, quindi si allunga pur di evitarlo.
+
+**Zone.** L'app non blocca mai: avvisa soltanto. Non conosce la classe Euro del
+mezzo e non gestisce permessi, quindi l'avviso va letto come promemoria.
+
+---
+
+## Sviluppo
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # genera dist/
+npm run preview    # serve dist/ in locale
+```
+
+La cartografia (MapLibre + tile OpenFreeMap) richiede rete al primo caricamento.
+Il routing no: una volta scaricato il grafo funziona offline.
+
+### Ricostruire il grafo
+
+Serve l'estratto PBF della Lombardia e i due GeoJSON prodotti dall'analisi dati:
+
+```bash
+node --max-old-space-size=8192 tools/build-graph.mjs \
+  lombardia.osm.pbf corsie_geo.geojson ztl.geojson public/data
+```
+
+Rigenera `public/data/graph.bin` (9 MB). Va rifatto quando il Comune pubblica il
+nuovo elenco annuale delle corsie riservate.
+
+### Verifiche
+
+```bash
+node tools/test-route.mjs                  # distanze e tempi su 5 tragitti
+node tools/show-route.mjs 45.4641 9.1919 45.4845 9.2045   # sequenza di vie
+```
+
+`test-route.mjs` controlla anche che la lunghezza dichiarata coincida con la
+polilinea: è il test che avrebbe scoperto il bug delle lunghezze sfasate.
+
+---
+
+## Deploy
+
+Il sito è statico: qualsiasi hosting va bene. La via prevista è GitHub +
+Cloudflare Pages.
+
+1. Crea un repo (anche privato) e pusha questo progetto.
+2. Cloudflare → Workers & Pages → Create → Pages → Connect to Git.
+3. Build command `npm run build`, output directory `dist`.
+4. Il sito è su `https://<progetto>.pages.dev`. Da telefono: "Aggiungi a
+   schermata Home".
+
+Cloudflare comprime automaticamente: `graph.bin` viaggia a ~3 MB.
+
+---
+
+## Limiti noti
+
+- Nessun turn-by-turn: si vede la rotta e la si segue. La posizione GPS si può
+  mostrare con il controllo di geolocalizzazione sulla mappa.
+- Nessuna informazione su traffico o cantieri.
+- Le ZTL "da evento" e i permessi non sono gestiti: solo avviso Area B/C.
+- Il grafo copre 13 km dal Duomo. Fuori, l'app aggancia il punto più vicino
+  dentro il raggio.
+- Le corsie riservate cambiano per ordinanza (es. corridoio 90/91 chiuso alle
+  moto da febbraio a marzo 2026): l'elenco va rigenerato quando cambia.
