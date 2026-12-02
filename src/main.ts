@@ -2,7 +2,7 @@ import maplibregl, { type Map as MlMap, LngLatBounds } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import {
-  loadGraph, snapMany, findRoute, haversine,
+  loadGraph, snapMany, findRoute, haversine, PAVE_THRESHOLD_M,
   type Graph, type PaveMode, type Vehicle, type RouteResult, F_PAVE
 } from './router';
 import { loadZones, zonesCrossed, type Zones } from './zones';
@@ -513,9 +513,20 @@ bindSeg('#seg-vehicle', 'v', (v) => {
   if (state.route) compute().catch(() => {});
 });
 
+const PAVE_DESC: Record<PaveMode, string> = {
+  ignore: 'Il pavé non conta: sceglie il percorso più veloce.',
+  ifLong: `Evita il pavé solo se il tratto supera ${PAVE_THRESHOLD_M} m.`,
+  never: 'Evita il pavé anche per pochi metri.'
+};
+
+function updatePaveHint() {
+  $('#pave-desc').textContent = PAVE_DESC[state.pave];
+}
+
 bindSeg('#seg-pave', 'p', (v) => {
   state.pave = v as PaveMode;
   localStorage.setItem('pave', v);
+  updatePaveHint();
   if (state.route) compute().catch(() => {});
 });
 
@@ -526,6 +537,7 @@ $('#seg-vehicle').querySelectorAll('button').forEach((b) => {
 $('#seg-pave').querySelectorAll('button').forEach((b) => {
   b.classList.toggle('on', (b as HTMLElement).dataset.p === state.pave);
 });
+updatePaveHint();
 
 // ------------------------------------------------------------------ salvati e link
 type Saved = {
@@ -574,7 +586,11 @@ function applyHash(): boolean {
   const v = p.get('v');
   if (v === 'cc50' || v === 'cc125plus') { state.vehicle = v; syncSeg('#seg-vehicle', 'v', v); }
   const pv = p.get('p');
-  if (pv === 'ignore' || pv === 'ifLong' || pv === 'never') { state.pave = pv; syncSeg('#seg-pave', 'p', pv); }
+  if (pv === 'ignore' || pv === 'ifLong' || pv === 'never') {
+    state.pave = pv;
+    syncSeg('#seg-pave', 'p', pv);
+    updatePaveHint();
+  }
 
   setPoint('start', a, p.get('al') || undefined);
   setPoint('end', b, p.get('bl') || undefined);
@@ -612,6 +628,7 @@ function renderSaved() {
       state.vehicle = s.v; state.pave = s.p;
       syncSeg('#seg-vehicle', 'v', s.v);
       syncSeg('#seg-pave', 'p', s.p);
+      updatePaveHint();
       setPoint('start', s.a, s.al || undefined);
       setPoint('end', s.b, s.bl || undefined);
       armField('end');

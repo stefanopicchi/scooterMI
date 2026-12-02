@@ -170,8 +170,11 @@ html, body {
 .tag.good { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .tag.bad { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
 .tag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
-.sum-pave { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.sum-pave label { color: var(--muted); font-size: 13px; }
+.sum-pave { display: grid; gap: 6px; }
+.pave-label { color: var(--muted); font-size: 13px; }
+.sum-pave .seg { width: 100%; }
+.sum-pave .seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+.pave-desc { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 
 #sum-warn { display: grid; gap: 6px; }
 .alert {

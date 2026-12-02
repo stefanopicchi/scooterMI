@@ -48,10 +48,10 @@ come modificato dalla L. 177/2024).
 
 **Pavé.** Tre modalità:
 
-- *Non importa* — il pavé non entra nel costo.
-- *Se possibile* — un tratto in pavé conta come fastidio solo se supera i 100 m
-  consecutivi (penalità 3×); sotto quella soglia il costo cresce dell'1%.
-- *Sempre* — ogni metro di pavé costa 6×, quindi si allunga pur di evitarlo.
+- *Non conta* — il pavé non entra nel costo: vince il percorso più veloce.
+- *Solo lunghi* — evita il pavé solo quando il tratto supera i 100 m consecutivi
+  (penalità 3×); sotto quella soglia il costo cresce appena dell'1%.
+- *Evita sempre* — ogni metro di pavé costa 6×, quindi si allunga pur di evitarlo.
 
 **Zone.** L'app non blocca mai: avvisa soltanto. Non conosce la classe Euro del
 mezzo e non gestisce permessi, quindi l'avviso va letto come promemoria.

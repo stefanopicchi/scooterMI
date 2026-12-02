@@ -59,12 +59,13 @@
     <div class="sum-tags" id="sum-tags"></div>
     <div id="sum-warn"></div>
     <div class="sum-pave">
-      <label for="pave">Pavé</label>
-      <div class="seg small" id="seg-pave">
-        <button data-p="ignore">Non importa</button>
-        <button data-p="ifLong" class="on">Se possibile</button>
-        <button data-p="never">Sempre</button>
+      <span class="pave-label">Pavé</span>
+      <div class="seg small" id="seg-pave" role="group" aria-label="Come trattare il pavé">
+        <button data-p="ignore">Non conta</button>
+        <button data-p="ifLong" class="on">Solo lunghi</button>
+        <button data-p="never">Evita sempre</button>
       </div>
+      <p id="pave-desc" class="pave-desc"></p>
     </div>
     <div class="sum-actions">
       <button id="sum-save">Salva percorso</button>
