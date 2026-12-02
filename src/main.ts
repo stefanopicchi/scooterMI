@@ -114,6 +114,60 @@ function pinEl(kind: 'a' | 'b') {
 const loading = $('#loading');
 const loadingTxt = $('#loading-txt');
 
+/** Va incrementato quando si rigenera graph.bin: invalida la cache. */
+const GRAPH_REV = '1';
+
+const isGraphBytes = (b: Uint8Array) => b.length > 4 && b[0] === 0x53 && b[1] === 0x43 && b[2] === 0x4d && b[3] === 0x49;
+const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
+
+async function readAll(body: ReadableStream<Uint8Array>, total: number): Promise<Uint8Array> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (total) loadingTxt.textContent = 'Scarico la mappa di Milano… ' + Math.min(100, Math.round((got / total) * 100)) + '%';
+  }
+  const out = new Uint8Array(got);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out;
+}
+
+/**
+ * Scarica il grafo. Il file viaggia compresso (gzip) perché Cloudflare non
+ * comprime application/octet-stream: 9 MB diventano ~4,6 MB.
+ * A seconda dell'hosting il browser può riceverlo già decompresso
+ * (Content-Encoding: gzip) oppure no: in entrambi i casi si controlla il
+ * contenuto, così non si scarica mai due volte.
+ */
+async function fetchGraphBuffer(): Promise<ArrayBuffer> {
+  try {
+    const res = await fetch(`/data/graph.bin.gz?v=${GRAPH_REV}`);
+    if (res.ok && res.body) {
+      const encoded = !!res.headers.get('content-encoding');
+      const total = encoded ? 0 : Number(res.headers.get('content-length') || 0);
+      const bytes = await readAll(res.body, total);
+
+      if (isGraphBytes(bytes)) return bytes.buffer as ArrayBuffer;
+      if (isGzip(bytes) && typeof DecompressionStream !== 'undefined') {
+        loadingTxt.textContent = 'Preparo il routing…';
+        const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip') as any) as ReadableStream<Uint8Array>;
+        return await new Response(stream).arrayBuffer();
+      }
+    }
+  } catch {
+    /* si prova il file non compresso */
+  }
+
+  const raw = await fetch('/data/graph.bin');
+  if (!raw.ok) throw new Error('grafo non disponibile (' + raw.status + ')');
+  return await raw.arrayBuffer();
+}
+
 async function ensureGraph(): Promise<Graph> {
   if (state.graph) return state.graph;
   if (state.graphPromise) return state.graphPromise;
@@ -121,29 +175,7 @@ async function ensureGraph(): Promise<Graph> {
   state.graphPromise = (async () => {
     loading.hidden = false;
     loadingTxt.textContent = 'Scarico la mappa di Milano…';
-    const res = await fetch('/data/graph.bin');
-    if (!res.ok) throw new Error('grafo non disponibile (' + res.status + ')');
-
-    const total = Number(res.headers.get('content-length') || 0);
-    let buf: ArrayBuffer;
-    if (res.body && total) {
-      const reader = res.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let got = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        got += value.length;
-        loadingTxt.textContent = 'Scarico la mappa di Milano… ' + Math.round((got / total) * 100) + '%';
-      }
-      const out = new Uint8Array(got);
-      let off = 0;
-      for (const c of chunks) { out.set(c, off); off += c.length; }
-      buf = out.buffer;
-    } else {
-      buf = await res.arrayBuffer();
-    }
+    const buf = await fetchGraphBuffer();
 
     loadingTxt.textContent = 'Preparo il routing…';
     const g = loadGraph(buf);

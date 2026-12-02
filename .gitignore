@@ -4,3 +4,6 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+# generato da tools/gzip-graph.mjs
+public/data/graph.bin.gz
