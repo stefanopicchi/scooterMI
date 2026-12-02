@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "predev": "node tools/prepare-graph.mjs",
     "build": "tsc --noEmit && vite build",
+    "prebuild": "node tools/prepare-graph.mjs",
     "preview": "vite preview",
+    "prepreview": "node tools/prepare-graph.mjs",
     "icons": "node tools/make-icons.mjs",
     "test:route": "node tools/test-route.mjs"
   },

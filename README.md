@@ -20,7 +20,7 @@ Cosa fa, in breve:
 
 ## Come funziona
 
-1. Al primo avvio scarica `data/graph.bin` (~9 MB, ~3 MB compressi sulla rete):
+1. Al primo avvio scarica il grafo (~9 MB, ~3 MB compressi sulla rete):
    è il grafo stradale di Milano, 308.547 nodi e 462.859 archi entro 13 km dal
    Duomo, costruito dall'estratto OSM della Lombardia.
 2. Ogni arco porta con sé velocità, nome della via, se è **pavé**, se è
@@ -113,10 +113,10 @@ Cloudflare Pages.
 4. Il sito è su `https://<progetto>.pages.dev`. Da telefono: "Aggiungi a
    schermata Home".
 
-Cloudflare non comprime `application/octet-stream`, quindi il grafo viene
-dichiarato `application/json` in `public/_headers`: è l'unico modo per farlo
-comprimere (9 MB → ~3 MB) senza decompressione fatta a mano nel browser. Il
-contenuto resta binario e viene letto con `arrayBuffer()`.
+Cloudflare comprime in base all'estensione del file: `application/octet-stream`
+resta non compresso (9 MB pieni), mentre un `.json` viene compresso (~3 MB).
+Per questo la build copia `graph.bin` in `graph.json` (`tools/prepare-graph.mjs`):
+il contenuto è identico e binario, il client lo legge con `arrayBuffer()`.
 
 Quando rigeneri `graph.bin`, incrementa `GRAPH_REV` in `src/main.ts`: cambia
 l'URL (`?v=N`) e invalida la cache vecchia.

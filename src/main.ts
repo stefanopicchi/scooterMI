@@ -117,22 +117,61 @@ const loadingTxt = $('#loading-txt');
 /** Va incrementato quando si rigenera graph.bin: invalida la cache. */
 const GRAPH_REV = '2';
 
+const isGraph = (b: ArrayBuffer) => {
+  const h = new Uint8Array(b, 0, Math.min(4, b.byteLength));
+  return h.length === 4 && h[0] === 0x53 && h[1] === 0x43 && h[2] === 0x4d && h[3] === 0x49;
+};
+
+async function readWithProgress(res: Response): Promise<ArrayBuffer> {
+  if (!res.body) return await res.arrayBuffer();
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    loadingTxt.textContent = 'Scarico la mappa di Milano… ' + (got / 1048576).toFixed(1) + ' MB';
+  }
+
+  const out = new Uint8Array(got);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return out.buffer;
+}
+
 /**
- * Scarica il grafo. Il file è binario ma viene servito come `application/json`
- * (vedi public/_headers): è l'unico modo per far comprimere a Cloudflare una
- * risposta che altrimenti viaggerebbe a 9 MB. Il contenuto resta binario e si
- * legge con arrayBuffer(), quindi il tipo dichiarato non influenza la lettura.
+ * Scarica il grafo. È un file binario servito con estensione `.json`: Cloudflare
+ * comprime in base all'estensione, e con `.bin` (application/octet-stream)
+ * viaggerebbe a 9 MB pieni. Il contenuto non cambia e si legge con arrayBuffer().
+ * Se il file è corrotto o manca si riprova scavalcando la cache, poi si prova
+ * il vecchio `.bin`.
  */
 async function fetchGraphBuffer(): Promise<ArrayBuffer> {
-  const res = await fetch(`/data/graph.bin?v=${GRAPH_REV}`);
-  if (!res.ok) throw new Error(`il server ha risposto ${res.status}`);
-  const buf = await res.arrayBuffer();
+  const attempts: { url: string; cache: RequestCache }[] = [
+    { url: `/data/graph.json?v=${GRAPH_REV}`, cache: 'default' },
+    { url: `/data/graph.json?v=${GRAPH_REV}`, cache: 'reload' },
+    { url: `/data/graph.bin?v=${GRAPH_REV}`, cache: 'default' }
+  ];
 
-  const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-  if (head[0] !== 0x53 || head[1] !== 0x43 || head[2] !== 0x4d || head[3] !== 0x49) {
-    throw new Error(`file del grafo non valido (${buf.byteLength} byte, inizio: ${[...head].map((b) => b.toString(16).padStart(2, '0')).join(' ')})`);
+  let last: unknown = new Error('nessun tentativo eseguito');
+  for (const { url, cache } of attempts) {
+    try {
+      const res = await fetch(url, { cache });
+      if (!res.ok) throw new Error(`il server ha risposto ${res.status} per ${url.split('?')[0]}`);
+      const buf = await readWithProgress(res);
+      if (!isGraph(buf)) {
+        const head = [...new Uint8Array(buf, 0, Math.min(4, buf.byteLength))].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+        throw new Error(`file del grafo non valido (${buf.byteLength} byte, inizio: ${head || 'vuoto'})`);
+      }
+      return buf;
+    } catch (err) {
+      last = err;
+    }
   }
-  return buf;
+  throw last;
 }
 
 function showLoadError(err: unknown) {
