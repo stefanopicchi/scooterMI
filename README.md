@@ -8,6 +8,14 @@ Il calcolo del percorso gira **interamente nel browser**: nessun server, nessuna
 API a pagamento, nessuna chiave. Il sito è una PWA installabile: si apre una
 volta, resta in cache e funziona anche con la rete ballerina.
 
+Cosa fa, in breve:
+
+- calcola il percorso sfruttando le corsie riservate dove la moto è ammessa;
+- evita il pavé, con tre livelli di fastidio;
+- esclude le tangenziali se hai un 50 cc;
+- avvisa quando entri in Area B o Area C;
+- salva i percorsi e li condivide con un link.
+
 ---
 
 ## Come funziona
@@ -48,6 +56,13 @@ come modificato dalla L. 177/2024).
 **Zone.** L'app non blocca mai: avvisa soltanto. Non conosce la classe Euro del
 mezzo e non gestisce permessi, quindi l'avviso va letto come promemoria.
 
+**Ricerca.** Cerca tra le ~6.900 vie del grafo più una lista di luoghi noti
+(stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
+
+**Percorsi salvati e link.** Il percorso corrente finisce nell'hash dell'URL
+(`#a=…&b=…&v=…&p=…`): il tasto *Condividi* manda quel link, e chi lo apre vede
+lo stesso percorso già calcolato. I percorsi salvati stanno in `localStorage`.
+
 ---
 
 ## Sviluppo
@@ -79,6 +94,7 @@ nuovo elenco annuale delle corsie riservate.
 ```bash
 node tools/test-route.mjs                  # distanze e tempi su 5 tragitti
 node tools/show-route.mjs 45.4641 9.1919 45.4845 9.2045   # sequenza di vie
+node tools/make-icons.mjs                  # rigenera le icone PNG
 ```
 
 `test-route.mjs` controlla anche che la lunghezza dichiarata coincida con la
@@ -109,5 +125,7 @@ Cloudflare comprime automaticamente: `graph.bin` viaggia a ~3 MB.
 - Le ZTL "da evento" e i permessi non sono gestiti: solo avviso Area B/C.
 - Il grafo copre 13 km dal Duomo. Fuori, l'app aggancia il punto più vicino
   dentro il raggio.
+- La cartografia (MapLibre + OpenFreeMap) richiede rete la prima volta; le tile
+  già viste restano in cache, il routing funziona comunque offline.
 - Le corsie riservate cambiano per ordinanza (es. corridoio 90/91 chiuso alle
   moto da febbraio a marzo 2026): l'elenco va rigenerato quando cambia.

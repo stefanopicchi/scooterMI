@@ -23,6 +23,7 @@
         <button data-v="cc50">50</button>
         <button data-v="cc125plus" class="on">125+</button>
       </div>
+      <button id="btn-saved" class="icon" title="Percorsi salvati" aria-label="Percorsi salvati">★</button>
       <button id="btn-theme" class="icon" title="Tema" aria-label="Cambia tema">◐</button>
     </div>
   </header>
@@ -65,7 +66,34 @@
         <button data-p="never">Sempre</button>
       </div>
     </div>
+    <div class="sum-actions">
+      <button id="sum-save">Salva percorso</button>
+      <button id="sum-share">Condividi</button>
+    </div>
   </section>
+
+  <div id="saved-panel" class="modal" hidden>
+    <div class="modal-card">
+      <header>
+        <strong>Percorsi salvati</strong>
+        <button class="icon" id="saved-close" aria-label="Chiudi">×</button>
+      </header>
+      <div id="saved-list"></div>
+    </div>
+  </div>
+
+  <div id="save-panel" class="modal" hidden>
+    <div class="modal-card">
+      <header>
+        <strong>Salva percorso</strong>
+        <button class="icon" id="save-close" aria-label="Annulla">×</button>
+      </header>
+      <div class="modal-body">
+        <input id="save-name" type="text" placeholder="Nome del percorso" maxlength="40" autocomplete="off" />
+        <button id="save-confirm">Salva</button>
+      </div>
+    </div>
+  </div>
 
   <div id="loading" hidden><div class="spinner"></div><p id="loading-txt">Carico la mappa…</p></div>
 

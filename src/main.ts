@@ -343,6 +343,7 @@ async function compute() {
   state.lastCoords = coords;
   drawRoute(g, coords, r);
   renderSummary(r, coords);
+  syncHash();
 
   const bnd = new LngLatBounds();
   for (const c of coords) bnd.extend(c);
@@ -450,6 +451,166 @@ $('#seg-pave').querySelectorAll('button').forEach((b) => {
   b.classList.toggle('on', (b as HTMLElement).dataset.p === state.pave);
 });
 
+// ------------------------------------------------------------------ salvati e link
+type Saved = {
+  id: string; name: string;
+  a: Pt; b: Pt; al: string; bl: string;
+  v: Vehicle; p: PaveMode;
+  km: number; min: number; ts: number;
+};
+
+const readSaved = (): Saved[] => {
+  try { return JSON.parse(localStorage.getItem('saved') || '[]'); } catch { return []; }
+};
+const writeSaved = (list: Saved[]) => localStorage.setItem('saved', JSON.stringify(list));
+
+function syncSeg(sel: string, attr: string, value: string) {
+  document.querySelectorAll(`${sel} button`).forEach((b) => {
+    b.classList.toggle('on', (b as HTMLElement).dataset[attr] === value);
+  });
+}
+
+/** Il link contiene sempre il percorso corrente: condividerlo è un click. */
+function syncHash() {
+  if (!state.start || !state.end) return;
+  const p = new URLSearchParams();
+  p.set('a', state.start.lat.toFixed(5) + ',' + state.start.lon.toFixed(5));
+  p.set('b', state.end.lat.toFixed(5) + ',' + state.end.lon.toFixed(5));
+  if (state.startLabel) p.set('al', state.startLabel);
+  if (state.endLabel) p.set('bl', state.endLabel);
+  p.set('v', state.vehicle);
+  p.set('p', state.pave);
+  history.replaceState(null, '', '#' + p.toString());
+}
+
+/** Legge un percorso dal link. Restituisce true se c'era qualcosa da caricare. */
+function applyHash(): boolean {
+  if (location.hash.length < 2) return false;
+  const p = new URLSearchParams(location.hash.slice(1));
+  const pt = (s: string | null): Pt | null => {
+    if (!s) return null;
+    const [la, lo] = s.split(',').map(Number);
+    return isFinite(la) && isFinite(lo) ? { lat: la, lon: lo } : null;
+  };
+  const a = pt(p.get('a')), b = pt(p.get('b'));
+  if (!a || !b) return false;
+
+  const v = p.get('v');
+  if (v === 'cc50' || v === 'cc125plus') { state.vehicle = v; syncSeg('#seg-vehicle', 'v', v); }
+  const pv = p.get('p');
+  if (pv === 'ignore' || pv === 'ifLong' || pv === 'never') { state.pave = pv; syncSeg('#seg-pave', 'p', pv); }
+
+  setPoint('start', a, p.get('al') || undefined);
+  setPoint('end', b, p.get('bl') || undefined);
+  armField('end');
+  return true;
+}
+
+function routeTitle(s: Saved) {
+  return s.name || `${s.al || 'A'} → ${s.bl || 'B'}`;
+}
+
+function renderSaved() {
+  const box = $('#saved-list');
+  const list = readSaved();
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">Nessun percorso salvato. Calcola un percorso e tocca "Salva percorso".</div>';
+    return;
+  }
+  for (const s of list) {
+    const row = document.createElement('div');
+    row.className = 'saved-item';
+
+    const grow = document.createElement('div');
+    grow.className = 'grow';
+    const nm = document.createElement('div');
+    nm.className = 'name';
+    nm.textContent = routeTitle(s);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${s.km.toFixed(1)} km · ${s.min} min · ${s.v === 'cc50' ? '50 cc' : '125+'}`;
+    grow.append(nm, meta);
+    grow.addEventListener('click', () => {
+      closeSaved();
+      state.vehicle = s.v; state.pave = s.p;
+      syncSeg('#seg-vehicle', 'v', s.v);
+      syncSeg('#seg-pave', 'p', s.p);
+      setPoint('start', s.a, s.al || undefined);
+      setPoint('end', s.b, s.bl || undefined);
+      armField('end');
+      compute().catch(() => {});
+    });
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', 'Elimina');
+    del.addEventListener('click', () => {
+      writeSaved(readSaved().filter((x) => x.id !== s.id));
+      renderSaved();
+    });
+
+    row.append(grow, del);
+    box.appendChild(row);
+  }
+}
+
+const openSaved = () => { renderSaved(); $('#saved-panel').hidden = false; };
+const closeSaved = () => { $('#saved-panel').hidden = true; };
+const openSave = () => {
+  if (!state.route) return;
+  const input = $('#save-name') as HTMLInputElement;
+  input.value = `${state.startLabel || 'A'} → ${state.endLabel || 'B'}`.slice(0, 40);
+  $('#save-panel').hidden = false;
+  input.focus();
+  input.select();
+};
+const closeSave = () => { $('#save-panel').hidden = true; };
+
+$('#btn-saved').addEventListener('click', openSaved);
+$('#saved-close').addEventListener('click', closeSaved);
+$('#saved-panel').addEventListener('click', (e) => { if (e.target === $('#saved-panel')) closeSaved(); });
+$('#sum-save').addEventListener('click', openSave);
+$('#save-close').addEventListener('click', closeSave);
+$('#save-panel').addEventListener('click', (e) => { if (e.target === $('#save-panel')) closeSave(); });
+$('#save-confirm').addEventListener('click', () => {
+  if (!state.route || !state.start || !state.end) return;
+  const name = ($('#save-name') as HTMLInputElement).value.trim();
+  const s: Saved = {
+    id: Date.now().toString(36),
+    name,
+    a: state.start, b: state.end,
+    al: state.startLabel, bl: state.endLabel,
+    v: state.vehicle, p: state.pave,
+    km: state.route.distance / 1000,
+    min: Math.round(state.route.duration / 60),
+    ts: Date.now()
+  };
+  writeSaved([s, ...readSaved()].slice(0, 50));
+  closeSave();
+  showHint('Percorso salvato');
+});
+($('#save-name') as HTMLInputElement).addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') ($('#save-confirm') as HTMLButtonElement).click();
+});
+
+$('#sum-share').addEventListener('click', async () => {
+  syncHash();
+  const url = location.href;
+  const title = `${state.startLabel || 'A'} → ${state.endLabel || 'B'}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'ScooterMI', text: title, url });
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    showHint('Link copiato');
+  } catch {
+    showHint('Link nella barra degli indirizzi');
+  }
+});
+
 $('#btn-theme').addEventListener('click', () => {
   state.theme = state.theme === 'dark' ? 'light' : 'dark';
   localStorage.setItem('theme', state.theme);
@@ -460,8 +621,13 @@ $('#btn-theme').addEventListener('click', () => {
 armField('end');
 updateGo();
 
+// se il link contiene già un percorso, lo carico appena il grafo è pronto
+const restored = applyHash();
+
 // scarico grafo e zone in anticipo, senza bloccare l'interfaccia
-ensureGraph().catch(() => {});
+ensureGraph()
+  .then(() => { if (restored && state.start && state.end) return compute(); })
+  .catch(() => {});
 ensureZones();
 
 // hook di diagnostica: utile sul telefono e per i test automatici
