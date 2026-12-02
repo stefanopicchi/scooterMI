@@ -5,11 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node tools/gzip-graph.mjs",
     "build": "tsc --noEmit && vite build",
-    "prebuild": "node tools/gzip-graph.mjs",
     "preview": "vite preview",
-    "prepreview": "node tools/gzip-graph.mjs",
     "icons": "node tools/make-icons.mjs",
     "test:route": "node tools/test-route.mjs"
   },

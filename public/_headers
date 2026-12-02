@@ -1,10 +1,13 @@
 # Cloudflare Pages: intestazioni di risposta.
 # Il grafo è versionato con ?v=N nel codice, quindi può stare in cache a lungo.
-
-/data/graph.bin.gz
-  Cache-Control: public, max-age=31536000, immutable
+#
+# Nota sul Content-Type del grafo: è un file binario, ma dichiararlo
+# application/octet-stream impedisce a Cloudflare di comprimerlo (9 MB pieni).
+# Con application/json Cloudflare lo comprime (~3 MB) e il browser lo legge
+# comunque byte per byte con arrayBuffer().
 
 /data/graph.bin
+  Content-Type: application/json
   Cache-Control: public, max-age=31536000, immutable
 
 /data/zones.geojson

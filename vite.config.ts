@@ -29,11 +29,11 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         runtimeCaching: [
           {
-            urlPattern: /\/data\/graph\.bin(\.gz)?/,
+            urlPattern: /\/data\/graph\.bin/,
             handler: 'CacheFirst',
             options: {
               cacheName: 'scootermi-graph',
-              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 90 }
+              expiration: { maxEntries: 3, maxAgeSeconds: 60 * 60 * 24 * 90 }
             }
           },
           {

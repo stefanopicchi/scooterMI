@@ -115,57 +115,34 @@ const loading = $('#loading');
 const loadingTxt = $('#loading-txt');
 
 /** Va incrementato quando si rigenera graph.bin: invalida la cache. */
-const GRAPH_REV = '1';
-
-const isGraphBytes = (b: Uint8Array) => b.length > 4 && b[0] === 0x53 && b[1] === 0x43 && b[2] === 0x4d && b[3] === 0x49;
-const isGzip = (b: Uint8Array) => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
-
-async function readAll(body: ReadableStream<Uint8Array>, total: number): Promise<Uint8Array> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    if (total) loadingTxt.textContent = 'Scarico la mappa di Milano… ' + Math.min(100, Math.round((got / total) * 100)) + '%';
-  }
-  const out = new Uint8Array(got);
-  let off = 0;
-  for (const c of chunks) { out.set(c, off); off += c.length; }
-  return out;
-}
+const GRAPH_REV = '2';
 
 /**
- * Scarica il grafo. Il file viaggia compresso (gzip) perché Cloudflare non
- * comprime application/octet-stream: 9 MB diventano ~4,6 MB.
- * A seconda dell'hosting il browser può riceverlo già decompresso
- * (Content-Encoding: gzip) oppure no: in entrambi i casi si controlla il
- * contenuto, così non si scarica mai due volte.
+ * Scarica il grafo. Il file è binario ma viene servito come `application/json`
+ * (vedi public/_headers): è l'unico modo per far comprimere a Cloudflare una
+ * risposta che altrimenti viaggerebbe a 9 MB. Il contenuto resta binario e si
+ * legge con arrayBuffer(), quindi il tipo dichiarato non influenza la lettura.
  */
 async function fetchGraphBuffer(): Promise<ArrayBuffer> {
-  try {
-    const res = await fetch(`/data/graph.bin.gz?v=${GRAPH_REV}`);
-    if (res.ok && res.body) {
-      const encoded = !!res.headers.get('content-encoding');
-      const total = encoded ? 0 : Number(res.headers.get('content-length') || 0);
-      const bytes = await readAll(res.body, total);
+  const res = await fetch(`/data/graph.bin?v=${GRAPH_REV}`);
+  if (!res.ok) throw new Error(`il server ha risposto ${res.status}`);
+  const buf = await res.arrayBuffer();
 
-      if (isGraphBytes(bytes)) return bytes.buffer as ArrayBuffer;
-      if (isGzip(bytes) && typeof DecompressionStream !== 'undefined') {
-        loadingTxt.textContent = 'Preparo il routing…';
-        const stream = new Blob([bytes as unknown as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip') as any) as ReadableStream<Uint8Array>;
-        return await new Response(stream).arrayBuffer();
-      }
-    }
-  } catch {
-    /* si prova il file non compresso */
+  const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  if (head[0] !== 0x53 || head[1] !== 0x43 || head[2] !== 0x4d || head[3] !== 0x49) {
+    throw new Error(`file del grafo non valido (${buf.byteLength} byte, inizio: ${[...head].map((b) => b.toString(16).padStart(2, '0')).join(' ')})`);
   }
+  return buf;
+}
 
-  const raw = await fetch('/data/graph.bin');
-  if (!raw.ok) throw new Error('grafo non disponibile (' + raw.status + ')');
-  return await raw.arrayBuffer();
+function showLoadError(err: unknown) {
+  const msg = err instanceof Error ? err.message : String(err);
+  loading.hidden = false;
+  const spinner = loading.querySelector('.spinner') as HTMLElement | null;
+  if (spinner) spinner.hidden = true;
+  loadingTxt.textContent = 'Non riesco a caricare la mappa: ' + msg;
+  ($('#loading-retry') as HTMLButtonElement).hidden = false;
+  console.error('ScooterMI: caricamento del grafo fallito', err);
 }
 
 async function ensureGraph(): Promise<Graph> {
@@ -175,14 +152,20 @@ async function ensureGraph(): Promise<Graph> {
   state.graphPromise = (async () => {
     loading.hidden = false;
     loadingTxt.textContent = 'Scarico la mappa di Milano…';
-    const buf = await fetchGraphBuffer();
-
-    loadingTxt.textContent = 'Preparo il routing…';
-    const g = loadGraph(buf);
-    state.graph = g;
-    state.index = buildIndex(g);
-    loading.hidden = true;
-    return g;
+    try {
+      const buf = await fetchGraphBuffer();
+      loadingTxt.textContent = 'Preparo il routing…';
+      const g = loadGraph(buf);
+      state.index = buildIndex(g);
+      state.graph = g;
+      loading.hidden = true;
+      return g;
+    } catch (err) {
+      // senza questo la schermata resterebbe appesa per sempre
+      state.graphPromise = null;
+      showLoadError(err);
+      throw err;
+    }
   })();
 
   return state.graphPromise;
@@ -661,6 +644,8 @@ ensureGraph()
   .then(() => { if (restored && state.start && state.end) return compute(); })
   .catch(() => {});
 ensureZones();
+
+$('#loading-retry').addEventListener('click', () => location.reload());
 
 // hook di diagnostica: utile sul telefono e per i test automatici
 (window as any).scootermi = { map, state, compute, ensureGraph, ensureZones };
