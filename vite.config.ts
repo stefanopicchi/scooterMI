@@ -1,11 +1,15 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const build = new Date().toISOString().replace('T', ' ').slice(0, 16);
+
 export default defineConfig({
   build: { target: 'es2022' },
+  define: { __BUILD__: JSON.stringify(build) },
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: null,
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
         name: 'ScooterMI',
@@ -25,9 +29,22 @@ export default defineConfig({
         ]
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,geojson}'],
+        globPatterns: ['**/*.{js,css,svg,geojson}'],
+        // Le pagine vanno sempre prese dalla rete quando possibile: così un
+        // deploy nuovo si vede subito invece di restare bloccati su una copia
+        // vecchia in cache. Offline si usa comunque l'ultima copia salvata.
+        navigateFallbackDenylist: [/^\/.*$/],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
         runtimeCaching: [
+          {
+            urlPattern: ({ request }) => request.mode === 'navigate',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'scootermi-pages',
+              networkTimeoutSeconds: 4,
+              expiration: { maxEntries: 10 }
+            }
+          },
           {
             urlPattern: /\/data\/graph\.(json|bin)/,
             handler: 'CacheFirst',

@@ -8,6 +8,9 @@ import {
 import { loadZones, zonesCrossed, type Zones } from './zones';
 import { POIS } from './pois';
 
+declare const __BUILD__: string;
+const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+
 type Pt = { lat: number; lon: number };
 type Theme = 'light' | 'dark';
 
@@ -150,16 +153,20 @@ async function readWithProgress(res: Response): Promise<ArrayBuffer> {
  * il vecchio `.bin`.
  */
 async function fetchGraphBuffer(): Promise<ArrayBuffer> {
-  const attempts: { url: string; cache: RequestCache }[] = [
-    { url: `/data/graph.json?v=${GRAPH_REV}`, cache: 'default' },
-    { url: `/data/graph.json?v=${GRAPH_REV}`, cache: 'reload' },
-    { url: `/data/graph.bin?v=${GRAPH_REV}`, cache: 'default' }
+  // Il secondo tentativo usa un URL diverso: così scavalca anche la cache del
+  // service worker, che altrimenti continuerebbe a restituire una copia rotta.
+  const attempts = [
+    `/data/graph.json?v=${GRAPH_REV}`,
+    `/data/graph.json?v=${GRAPH_REV}&fresh=${Date.now()}`,
+    `/data/graph.bin?v=${GRAPH_REV}`
   ];
 
   let last: unknown = new Error('nessun tentativo eseguito');
-  for (const { url, cache } of attempts) {
+  for (let i = 0; i < attempts.length; i++) {
+    const url = attempts[i];
     try {
-      const res = await fetch(url, { cache });
+      if (i === 1) loadingTxt.textContent = 'Riprovo il download della mappa…';
+      const res = await fetch(url, { cache: i === 0 ? 'default' : 'reload' });
       if (!res.ok) throw new Error(`il server ha risposto ${res.status} per ${url.split('?')[0]}`);
       const buf = await readWithProgress(res);
       if (!isGraph(buf)) {
@@ -169,6 +176,9 @@ async function fetchGraphBuffer(): Promise<ArrayBuffer> {
       return buf;
     } catch (err) {
       last = err;
+      if (i === 0) {
+        try { await caches.delete('scootermi-graph'); } catch { /* niente cache */ }
+      }
     }
   }
   throw last;
@@ -181,7 +191,19 @@ function showLoadError(err: unknown) {
   if (spinner) spinner.hidden = true;
   loadingTxt.textContent = 'Non riesco a caricare la mappa: ' + msg;
   ($('#loading-retry') as HTMLButtonElement).hidden = false;
+  ($('#loading-reset') as HTMLButtonElement).hidden = false;
   console.error('ScooterMI: caricamento del grafo fallito', err);
+}
+
+/** Cancella service worker e cache: serve quando resta bloccata una copia vecchia. */
+async function resetAppCache() {
+  try {
+    for (const reg of await navigator.serviceWorker.getRegistrations()) await reg.unregister();
+  } catch { /* niente service worker */ }
+  try {
+    for (const key of await caches.keys()) await caches.delete(key);
+  } catch { /* niente cache */ }
+  location.reload();
 }
 
 async function ensureGraph(): Promise<Graph> {
@@ -684,7 +706,27 @@ ensureGraph()
   .catch(() => {});
 ensureZones();
 
+$('#build-tag').textContent = 'versione ' + BUILD;
 $('#loading-retry').addEventListener('click', () => location.reload());
+$('#loading-reset').addEventListener('click', () => { void resetAppCache(); });
+
+// Aggiornamento dell'app: registra il service worker forzando il controllo di
+// una nuova versione e ricarica quando prende il controllo. Senza questo, una
+// versione vecchia può restare in cache e continuare a mostrarsi per giorni.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker
+    .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .then((reg) => reg.update().catch(() => {}))
+    .catch((err) => console.warn('ScooterMI: service worker non registrato', err));
+}
 
 // hook di diagnostica: utile sul telefono e per i test automatici
-(window as any).scootermi = { map, state, compute, ensureGraph, ensureZones };
+(window as any).scootermi = { map, state, compute, ensureGraph, ensureZones, build: BUILD };

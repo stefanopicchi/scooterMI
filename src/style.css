@@ -241,6 +241,12 @@ html, body {
   font: inherit; font-weight: 700; background: var(--accent); color: var(--accent-ink);
   cursor: pointer;
 }
+#loading-reset {
+  justify-self: center; border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 16px; font: inherit; background: transparent; color: var(--ink);
+  cursor: pointer;
+}
+#build-tag { font-size: 11px; opacity: .55; letter-spacing: .02em; }
 .spinner {
   width: 34px; height: 34px; margin: 0 auto; border-radius: 50%;
   border: 3px solid var(--line); border-top-color: var(--accent);
