@@ -1,3 +1,7 @@
+/* L'attributo hidden deve vincere sulle regole display: grid/flex qui sotto,
+   altrimenti overlay, riepilogo e finestre restano visibili per sempre. */
+[hidden] { display: none !important; }
+
 :root {
   --bg: #f8fafc;
   --panel: #ffffff;
