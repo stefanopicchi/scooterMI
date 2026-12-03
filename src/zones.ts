@@ -7,19 +7,23 @@ export interface ZoneProps {
   nome?: string;
   tratto?: string;
   deroghe?: string;
+  note?: string;
   cartello?: string;
 }
 
-interface Poly {
+export interface Poly {
   props: ZoneProps;
   rings: number[][][]; // [ [ [lon,lat], ... ] ]
   bbox: [number, number, number, number];
 }
 
+export type ZonePoly = Poly;
+
 export interface Zones {
   all: Poly[];
   areaB: Poly[];
   areaC: Poly[];
+  ztl: Poly[];
 }
 
 function bboxOf(ring: number[][]): [number, number, number, number] {
@@ -51,7 +55,8 @@ export function loadZones(fc: any): Zones {
   return {
     all,
     areaB: all.filter((z) => z.props.tipo === 'AREA_B'),
-    areaC: all.filter((z) => z.props.tipo === 'AREA_C')
+    areaC: all.filter((z) => z.props.tipo === 'AREA_C'),
+    ztl: all.filter((z) => z.props.tipo === 'ZTL')
   };
 }
 
@@ -89,4 +94,27 @@ export function zonesCrossed(coords: [number, number][], zones: Poly[], step = 3
     }
   }
   return [...hit];
+}
+
+/**
+ * Le moto possono entrare nella ZTL? Nelle deroghe del Comune compare
+ * "moto", "motocicli", "ciclomotori" o "cicli-moto" quando il transito è
+ * consentito; altrimenti la ZTL vale anche per noi.
+ */
+const MOTO_RE = /\b(moto|motocicli|motociclo|motoveicoli|motoveicolo|ciclomotori|ciclomotore|cicli[\s-]*moto)\b/i;
+
+export function motoAllowed(z: ZonePoly): boolean {
+  return MOTO_RE.test(`${z.props.deroghe || ''} ${z.props.note || ''}`);
+}
+
+/**
+ * Orario o condizione di attività, se la nota la riporta in modo leggibile.
+ * Le note tipo "c/s 8-11" (carico/scarico) vengono ignorate.
+ */
+export function zoneHours(z: ZonePoly): string {
+  const note = (z.props.note || '').replace(/\s+/g, ' ').trim();
+  if (!/attiv|dalle\s+\d|vietato\s+dalle/i.test(note)) return '';
+  return note
+    .replace(/\bdalle\s+dalle\b/gi, 'dalle')
+    .replace(/^./, (c) => c.toUpperCase());
 }

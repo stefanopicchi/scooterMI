@@ -57,6 +57,23 @@
       <button id="sum-close" class="icon" aria-label="Chiudi">×</button>
     </div>
     <div class="sum-tags" id="sum-tags"></div>
+    <div class="sum-euro">
+      <label for="sel-euro">Classe Euro</label>
+      <select id="sel-euro">
+        <option value="unknown">Non so</option>
+        <option value="electric">Elettrico</option>
+        <option value="4t-4">4 tempi Euro 4+</option>
+        <option value="4t-3">4 tempi Euro 3</option>
+        <option value="4t-012">4 tempi Euro 0–2</option>
+        <option value="2t-4">2 tempi Euro 4+</option>
+        <option value="2t-23">2 tempi Euro 2–3</option>
+        <option value="2t-01">2 tempi Euro 0–1</option>
+        <option value="diesel-45">Diesel Euro 4–5</option>
+        <option value="diesel-23">Diesel Euro 2–3</option>
+        <option value="diesel-01">Diesel Euro 0–1</option>
+      </select>
+      <p id="euro-desc" class="sum-hint"></p>
+    </div>
     <div id="sum-warn"></div>
     <div class="sum-pave">
       <span class="pave-label">Pavé</span>
@@ -65,7 +82,7 @@
         <button data-p="ifLong" class="on">Solo lunghi</button>
         <button data-p="never">Evita sempre</button>
       </div>
-      <p id="pave-desc" class="pave-desc"></p>
+      <p id="pave-desc" class="sum-hint"></p>
     </div>
     <div class="sum-actions">
       <button id="sum-save">Salva percorso</button>

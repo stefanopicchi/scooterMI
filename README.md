@@ -2,7 +2,7 @@
 
 Percorsi per scooter e moto a Milano, pensati per sfruttare le **corsie riservate**
 dove la moto è ammessa, evitare il **pavé** e avvisare quando si entra in
-**Area B / Area C**.
+**Area B / Area C** o in una **ZTL** vietata alle moto.
 
 Il calcolo del percorso gira **interamente nel browser**: nessun server, nessuna
 API a pagamento, nessuna chiave. Il sito è una PWA installabile: si apre una
@@ -13,7 +13,8 @@ Cosa fa, in breve:
 - calcola il percorso sfruttando le corsie riservate dove la moto è ammessa;
 - evita il pavé, con tre livelli di fastidio;
 - esclude le tangenziali se hai un 50 cc;
-- avvisa quando entri in Area B o Area C;
+- avvisa quando entri in Area B o Area C, in base alla classe Euro del mezzo;
+- dice se le ZTL che attraversi ammettono le moto;
 - salva i percorsi e li condivide con un link.
 
 ---
@@ -38,7 +39,8 @@ Tutto il resto è MapLibre con la cartografia gratuita di OpenFreeMap.
 | Cosa | Fonte | Note |
 |---|---|---|
 | Corsie riservate | DD 8556 del 02/10/2026, Allegato 2 | 198 tratti, 86 con moto ammessa (43%). Erede di DD 7633/2025 e DD 6004/2023 |
-| Area B / Area C / ZTL | Geometrie del Comune di Milano (DS51) | 217 poligoni, di cui 1 Area B e 1 Area C |
+| Area B / Area C / ZTL | Geometrie del Comune di Milano (DS51) | 217 poligoni, di cui 1 Area B, 1 Area C e 23 ZTL |
+| Classi Euro / Area B-C | Calendario del Comune di Milano (agg. 15/10/2026) | Stessi divieti in Area B e Area C |
 | Pavé | OSM `surface=sett/paving_stones/...` | ~25% della rete dentro Area C |
 | Rete stradale | Estratto OSM Lombardia | Aggiornato all'ultima estrazione disponibile |
 
@@ -53,15 +55,30 @@ come modificato dalla L. 177/2024).
   (penalità 3×); sotto quella soglia il costo cresce appena dell'1%.
 - *Evita sempre* — ogni metro di pavé costa 6×, quindi si allunga pur di evitarlo.
 
-**Zone.** L'app non blocca mai: avvisa soltanto. Non conosce la classe Euro del
-mezzo e non gestisce permessi, quindi l'avviso va letto come promemoria.
+**Zone.** L'app non blocca mai: avvisa soltanto.
+
+- **Area B / Area C** — attive lun–ven 7:30–19:30, festivi esclusi. Scegliendo la
+  classe Euro nel riepilogo l'app dice se il mezzo è ammesso oggi o da quando
+  sarà vietato. Calendario del Comune (agg. 15/10/2026): già vietati i 2 tempi
+  Euro 0–1 e i diesel Euro 0–1; dal 1° ottobre 2027 2 tempi Euro 2–3, diesel
+  Euro 2–3 e benzina 4 tempi Euro 0–2; dal 1° ottobre 2028 i benzina 4 tempi
+  Euro 3; dal 1° ottobre 2030 i 2 tempi Euro 4 e i diesel Euro 4–5. Le moto
+  non pagano il ticket di Area C, ma restano soggette a questi divieti.
+- **ZTL** — l'app legge le deroghe pubblicate dal Comune: se compare "moto",
+  "motocicli" o "ciclomotori" la ZTL è aperta alle moto, altrimenti avvisa che
+  serve un permesso o essere residenti. Quando la nota riporta un orario o una
+  condizione (es. "attiva 22–6", "solo eventi") lo mostra accanto all'avviso.
+
+Permessi, residenza e targhe registrate non sono gestiti: l'avviso è un
+promemoria, non una verifica.
 
 **Ricerca.** Cerca tra le ~6.900 vie del grafo più una lista di luoghi noti
 (stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
 
 **Percorsi salvati e link.** Il percorso corrente finisce nell'hash dell'URL
-(`#a=…&b=…&v=…&p=…`): il tasto *Condividi* manda quel link, e chi lo apre vede
-lo stesso percorso già calcolato. I percorsi salvati stanno in `localStorage`.
+(`#a=…&b=…&v=…&p=…&e=…`): il tasto *Condividi* manda quel link, e chi lo apre
+vede lo stesso percorso già calcolato. I percorsi salvati stanno in
+`localStorage`.
 
 ---
 
@@ -93,6 +110,7 @@ nuovo elenco annuale delle corsie riservate.
 
 ```bash
 node tools/test-route.mjs                  # distanze e tempi su 5 tragitti
+node tools/test-zones.mjs                  # classi Euro e ZTL
 node tools/show-route.mjs 45.4641 9.1919 45.4845 9.2045   # sequenza di vie
 node tools/make-icons.mjs                  # rigenera le icone PNG
 ```
@@ -128,7 +146,8 @@ l'URL (`?v=N`) e invalida la cache vecchia.
 - Nessun turn-by-turn: si vede la rotta e la si segue. La posizione GPS si può
   mostrare con il controllo di geolocalizzazione sulla mappa.
 - Nessuna informazione su traffico o cantieri.
-- Le ZTL "da evento" e i permessi non sono gestiti: solo avviso Area B/C.
+- Le ZTL "da evento" sono segnalate, ma l'app non sa se l'evento è in corso;
+  permessi, residenza e targhe registrate non sono verificati.
 - Il grafo copre 13 km dal Duomo. Fuori, l'app aggancia il punto più vicino
   dentro il raggio.
 - La cartografia (MapLibre + OpenFreeMap) richiede rete la prima volta; le tile

@@ -5,7 +5,8 @@ import {
   loadGraph, snapMany, findRoute, haversine, PAVE_THRESHOLD_M,
   type Graph, type PaveMode, type Vehicle, type RouteResult, F_PAVE
 } from './router';
-import { loadZones, zonesCrossed, type Zones } from './zones';
+import { loadZones, zonesCrossed, motoAllowed, zoneHours, type Zones, type ZonePoly } from './zones';
+import { EURO_LABEL, euroStatus, areaOpen, isEuroClass, type EuroClass } from './euro';
 import { POIS } from './pois';
 
 declare const __BUILD__: string;
@@ -21,9 +22,12 @@ const STYLE_URL: Record<Theme, string> = {
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
+const storedEuro = localStorage.getItem('euro');
+
 const state = {
   vehicle: (localStorage.getItem('vehicle') as Vehicle) || 'cc125plus',
   pave: (localStorage.getItem('pave') as PaveMode) || 'ifLong',
+  euro: (isEuroClass(storedEuro) ? storedEuro : 'unknown') as EuroClass,
   theme: (localStorage.getItem('theme') as Theme) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
   start: null as Pt | null,
   end: null as Pt | null,
@@ -254,6 +258,8 @@ async function ensureZones() {
     if (res.ok) {
       state.zones = loadZones(await res.json());
       ensureOverlays();
+      // se il percorso è già stato calcolato, aggiungo gli avvisi ora
+      if (state.lastCoords) renderWarnings(state.lastCoords);
     }
   } catch { /* le zone sono un extra, non bloccano */ }
   return state.zones;
@@ -457,6 +463,83 @@ function feature(coords: [number, number][], pave: number) {
   };
 }
 
+type AlertKind = 'warn' | 'danger' | 'good';
+
+function addAlert(kind: AlertKind, title: string, body: string, sub = '') {
+  const d = document.createElement('div');
+  d.className = 'alert ' + kind;
+  const t = document.createElement('strong');
+  t.textContent = title;
+  const b = document.createElement('span');
+  b.textContent = body;
+  d.append(t, b);
+  if (sub) {
+    const s = document.createElement('span');
+    s.className = 'sub';
+    s.textContent = sub;
+    d.appendChild(s);
+  }
+  $('#sum-warn').appendChild(d);
+}
+
+function renderWarnings(coords: [number, number][]) {
+  const box = $('#sum-warn');
+  box.innerHTML = '';
+  if (!state.zones) return;
+
+  // Area B e Area C hanno le stesse regole per le moto: se il percorso
+  // attraversa tutte e due, un solo avviso è più chiaro di due identici.
+  const areas = zonesCrossed(coords, [...state.zones.areaB, ...state.zones.areaC]);
+  if (areas.length) {
+    const hasB = areas.some((z) => z.props.tipo === 'AREA_B');
+    const hasC = areas.some((z) => z.props.tipo === 'AREA_C');
+    const name = hasB && hasC ? 'Area B e C' : hasC ? 'Area C' : 'Area B';
+
+    const st = euroStatus(state.euro);
+    const kind: AlertKind = st.state === 'banned' ? 'danger' : st.state === 'ok' ? 'good' : 'warn';
+    const body = st.state === 'unknown'
+      ? st.short
+      : `${EURO_LABEL[state.euro]}: ${st.short}`;
+
+    let sub = '';
+    if (st.state === 'banned') {
+      sub = (areaOpen() ? 'Ora il divieto è attivo.' : 'Ora il divieto non è attivo.')
+        + ' Lun–ven 7:30–19:30, festivi esclusi.';
+    } else if (st.state === 'future') {
+      sub = 'Da quella data vale lun–ven 7:30–19:30, festivi esclusi.';
+    } else if (st.state === 'unknown') {
+      sub = 'Divieto attivo lun–ven 7:30–19:30, festivi esclusi.';
+    }
+    addAlert(kind, name, body, sub);
+  }
+
+  // ZTL: dico subito se le moto sono ammesse, leggendolo dalle deroghe.
+  const seen = new Set<string>();
+  const hits: ZonePoly[] = [];
+  for (const z of zonesCrossed(coords, state.zones.ztl, 1)) {
+    const key = z.props.id_amat != null
+      ? 'id:' + z.props.id_amat
+      : 'n:' + (z.props.nome || '') + '|' + z.bbox.join(',');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push(z);
+  }
+  // prima quelle vietate: sono le più importanti
+  hits.sort((a, b) => Number(motoAllowed(a)) - Number(motoAllowed(b)));
+
+  for (const z of hits) {
+    const ok = motoAllowed(z);
+    const raw = (z.props.nome || '').trim();
+    const title = /^ztl\b/i.test(raw) ? raw : `ZTL ${raw || 'senza nome'}`;
+    const hours = zoneHours(z);
+    const body = ok
+      ? 'Moto ammesse al transito.'
+      : hours ? 'Moto non ammesse quando è attiva.'
+      : 'Moto non ammesse, salvo permesso o deroga.';
+    addAlert(ok ? 'good' : 'warn', title, body, hours);
+  }
+}
+
 function renderSummary(r: RouteResult, coords: [number, number][]) {
   const sheet = $('#summary');
   sheet.hidden = false;
@@ -478,17 +561,7 @@ function renderSummary(r: RouteResult, coords: [number, number][]) {
   else add('niente pavé', 'good');
   if (r.psvMeters > 0) add(Math.round(r.psvMeters) + ' m in corsia riservata', 'good');
 
-  const warn = $('#sum-warn');
-  warn.innerHTML = '';
-  const crossed = state.zones ? zonesCrossed(coords, [...state.zones.areaB, ...state.zones.areaC]) : [];
-  for (const z of crossed) {
-    const d = document.createElement('div');
-    d.className = 'alert';
-    d.textContent = z.props.tipo === 'AREA_C'
-      ? 'Area C — controlla che il tuo mezzo sia ammesso'
-      : 'Area B — controlla la classe Euro del tuo mezzo';
-    warn.appendChild(d);
-  }
+  renderWarnings(coords);
 }
 
 $('#sum-close').addEventListener('click', () => {
@@ -539,11 +612,35 @@ $('#seg-pave').querySelectorAll('button').forEach((b) => {
 });
 updatePaveHint();
 
+const euroSel = $('#sel-euro') as HTMLSelectElement;
+
+function updateEuroHint() {
+  const st = euroStatus(state.euro);
+  $('#euro-desc').textContent = st.state === 'unknown'
+    ? 'Lo trovi sul libretto, campo V9.'
+    : st.short;
+}
+
+function syncEuro() {
+  euroSel.value = state.euro;
+  updateEuroHint();
+}
+
+euroSel.addEventListener('change', () => {
+  state.euro = isEuroClass(euroSel.value) ? euroSel.value : 'unknown';
+  localStorage.setItem('euro', state.euro);
+  updateEuroHint();
+  if (state.lastCoords) renderWarnings(state.lastCoords);
+  if (state.route) syncHash();
+});
+
+syncEuro();
+
 // ------------------------------------------------------------------ salvati e link
 type Saved = {
   id: string; name: string;
   a: Pt; b: Pt; al: string; bl: string;
-  v: Vehicle; p: PaveMode;
+  v: Vehicle; p: PaveMode; e: EuroClass;
   km: number; min: number; ts: number;
 };
 
@@ -568,6 +665,7 @@ function syncHash() {
   if (state.endLabel) p.set('bl', state.endLabel);
   p.set('v', state.vehicle);
   p.set('p', state.pave);
+  p.set('e', state.euro);
   history.replaceState(null, '', '#' + p.toString());
 }
 
@@ -590,6 +688,11 @@ function applyHash(): boolean {
     state.pave = pv;
     syncSeg('#seg-pave', 'p', pv);
     updatePaveHint();
+  }
+  const ev = p.get('e');
+  if (isEuroClass(ev)) {
+    state.euro = ev;
+    syncEuro();
   }
 
   setPoint('start', a, p.get('al') || undefined);
@@ -626,9 +729,11 @@ function renderSaved() {
     grow.addEventListener('click', () => {
       closeSaved();
       state.vehicle = s.v; state.pave = s.p;
+      state.euro = isEuroClass(s.e) ? s.e : 'unknown';
       syncSeg('#seg-vehicle', 'v', s.v);
       syncSeg('#seg-pave', 'p', s.p);
       updatePaveHint();
+      syncEuro();
       setPoint('start', s.a, s.al || undefined);
       setPoint('end', s.b, s.bl || undefined);
       armField('end');
@@ -675,7 +780,7 @@ $('#save-confirm').addEventListener('click', () => {
     name,
     a: state.start, b: state.end,
     al: state.startLabel, bl: state.endLabel,
-    v: state.vehicle, p: state.pave,
+    v: state.vehicle, p: state.pave, e: state.euro,
     km: state.route.distance / 1000,
     min: Math.round(state.route.duration / 60),
     ts: Date.now()
