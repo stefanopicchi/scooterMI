@@ -2,7 +2,7 @@ import maplibregl, { type Map as MlMap, LngLatBounds } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import {
-  loadGraph, snapMany, findRoute, haversine, PAVE_THRESHOLD_M,
+  loadGraph, snapMany, findRoute, haversine, paveDetourOk, PAVE_THRESHOLD_M,
   type Graph, type PaveMode, type Vehicle, type RouteResult, F_PAVE
 } from './router';
 import { loadZones, zonesCrossed, motoAllowed, zoneHours, type Zones, type ZonePoly } from './zones';
@@ -14,6 +14,7 @@ const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
 
 type Pt = { lat: number; lon: number };
 type Theme = 'light' | 'dark';
+type Alt = 'fast' | 'noPave';
 
 const STYLE_URL: Record<Theme, string> = {
   light: 'https://tiles.openfreemap.org/styles/liberty',
@@ -39,7 +40,14 @@ const state = {
   index: null as { name: string; lat: number; lon: number; poi?: boolean }[] | null,
   zones: null as Zones | null,
   route: null as RouteResult | null,
-  lastCoords: null as [number, number][] | null
+  lastCoords: null as [number, number][] | null,
+  /** In "Se conviene": i due percorsi da confrontare. */
+  alts: null as { fast: RouteResult; noPave: RouteResult | null } | null,
+  alt: null as Alt | null,
+  /** Scelta manuale arrivata da un link o da un percorso salvato. */
+  altPref: null as Alt | null,
+  /** "Evita sempre": non esiste un percorso senza pavé. */
+  paveFailed: false
 };
 
 // ------------------------------------------------------------------ tema
@@ -413,23 +421,100 @@ async function compute() {
   }
   combos.sort((x, y) => x.d - y.d);
 
-  let r: RouteResult | null = null;
-  for (const c of combos) {
-    r = findRoute(g, c.a, c.b, { vehicle: state.vehicle, pave: state.pave });
-    if (r) break;
-  }
-  if (!r) { showHint('Nessun percorso trovato'); return; }
-  state.route = r;
+  state.alts = null;
+  state.alt = null;
+  state.paveFailed = false;
 
+  let r: RouteResult | null;
+  if (state.pave === 'ifCheap') {
+    // Due percorsi: quello "solo lunghi" e quello completamente senza pavé.
+    const pair = bestPair(g, combos);
+    if (!pair) {
+      r = null;
+    } else if (pair.noPave && pair.fast.paveMeters > 0) {
+      state.alts = pair;
+      const auto: Alt = paveDetourOk(pair.fast, pair.noPave) ? 'noPave' : 'fast';
+      const pick = state.altPref || auto;
+      state.alt = pick;
+      r = pick === 'noPave' ? pair.noPave : pair.fast;
+    } else {
+      r = pair.fast;
+    }
+  } else if (state.pave === 'never') {
+    // Nessun compromesso: se il percorso pulito non esiste, si dice.
+    const clean = bestRoute(g, combos, 'ignore', true);
+    if (clean) {
+      r = clean;
+      state.alt = 'noPave';
+    } else {
+      r = bestRoute(g, combos, 'ifLong');
+      state.paveFailed = !!r;
+    }
+  } else {
+    r = bestRoute(g, combos, state.pave);
+  }
+
+  if (!r) { showHint('Nessun percorso trovato'); return; }
+  setRoute(r, true);
+}
+
+/** Primo percorso valido tra le combinazioni di nodi agganciati. */
+function bestRoute(g: Graph, combos: { a: number; b: number }[], pave: PaveMode, avoidPave = false): RouteResult | null {
+  for (const c of combos) {
+    const r = findRoute(g, c.a, c.b, { vehicle: state.vehicle, pave, avoidPave });
+    if (r) return r;
+  }
+  return null;
+}
+
+/**
+ * "Se conviene": percorso veloce e percorso senza pavé.
+ * Il secondo viene cercato prima sugli stessi nodi agganciati del primo,
+ * così il confronto è onesto; solo se lì non esiste si prova altrove.
+ */
+function bestPair(g: Graph, combos: { a: number; b: number }[]) {
+  let fast: RouteResult | null = null;
+  let fastCombo = -1;
+  for (let i = 0; i < combos.length; i++) {
+    const r = findRoute(g, combos[i].a, combos[i].b, { vehicle: state.vehicle, pave: 'ifLong' });
+    if (r) { fast = r; fastCombo = i; break; }
+  }
+  if (!fast) return null;
+
+  const order = [combos[fastCombo], ...combos.filter((_, i) => i !== fastCombo)];
+  let noPave: RouteResult | null = null;
+  for (const c of order) {
+    const r = findRoute(g, c.a, c.b, { vehicle: state.vehicle, pave: 'ignore', avoidPave: true });
+    if (r) { noPave = r; break; }
+  }
+  return { fast, noPave };
+}
+
+/** Mostra un percorso, aggiorna riepilogo e link. */
+function setRoute(r: RouteResult, fit = false) {
+  const g = state.graph;
+  if (!g) return;
+  state.route = r;
   const coords: [number, number][] = r.path.map((i) => [g.lon[i] / 1e7, g.lat[i] / 1e7]);
   state.lastCoords = coords;
   drawRoute(g, coords, r);
-  renderSummary(r, coords);
+  renderSummary();
   syncHash();
 
-  const bnd = new LngLatBounds();
-  for (const c of coords) bnd.extend(c);
-  map.fitBounds(bnd, { padding: { top: 90, bottom: 220, left: 40, right: 40 }, duration: 600 });
+  if (fit) {
+    const bnd = new LngLatBounds();
+    for (const c of coords) bnd.extend(c);
+    map.fitBounds(bnd, { padding: { top: 90, bottom: 220, left: 40, right: 40 }, duration: 600 });
+  }
+}
+
+function selectAlt(alt: Alt) {
+  if (!state.alts) return;
+  const r = alt === 'noPave' ? state.alts.noPave : state.alts.fast;
+  if (!r) return;
+  state.alt = alt;
+  state.altPref = alt;
+  setRoute(r);
 }
 
 /** Disegna il percorso spezzandolo tra tratti normali e tratti in pavé. */
@@ -465,7 +550,7 @@ function feature(coords: [number, number][], pave: number) {
 
 type AlertKind = 'warn' | 'danger' | 'good';
 
-function addAlert(kind: AlertKind, title: string, body: string, sub = '') {
+function alertEl(kind: AlertKind, title: string, body: string, sub = '') {
   const d = document.createElement('div');
   d.className = 'alert ' + kind;
   const t = document.createElement('strong');
@@ -479,7 +564,11 @@ function addAlert(kind: AlertKind, title: string, body: string, sub = '') {
     s.textContent = sub;
     d.appendChild(s);
   }
-  $('#sum-warn').appendChild(d);
+  return d;
+}
+
+function addAlert(kind: AlertKind, title: string, body: string, sub = '') {
+  $('#sum-warn').appendChild(alertEl(kind, title, body, sub));
 }
 
 function renderWarnings(coords: [number, number][]) {
@@ -540,7 +629,71 @@ function renderWarnings(coords: [number, number][]) {
   }
 }
 
-function renderSummary(r: RouteResult, coords: [number, number][]) {
+function altSummary(r: RouteResult) {
+  const bits = [`${(r.distance / 1000).toFixed(1)} km`, `${Math.round(r.duration / 60)} min`];
+  bits.push(r.paveMeters > 0 ? `${Math.round(r.paveMeters)} m di pavé` : 'niente pavé');
+  return bits.join(' · ');
+}
+
+function renderAlternatives() {
+  const box = $('#sum-alts');
+  box.innerHTML = '';
+  box.hidden = !state.alts;
+  if (!state.alts) return;
+
+  const title = document.createElement('span');
+  title.className = 'alt-title';
+  title.textContent = 'Quale percorso?';
+
+  const list = document.createElement('div');
+  list.className = 'alt-list';
+  const mk = (alt: Alt, label: string, r: RouteResult) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'alt' + (state.alt === alt ? ' on' : '');
+    b.setAttribute('aria-pressed', String(state.alt === alt));
+    const t = document.createElement('strong');
+    t.textContent = label;
+    const s = document.createElement('span');
+    s.textContent = altSummary(r);
+    b.append(t, s);
+    b.addEventListener('click', () => selectAlt(alt));
+    return b;
+  };
+  list.append(mk('noPave', 'Senza pavé', state.alts.noPave!));
+  list.append(mk('fast', 'Più veloce', state.alts.fast));
+
+  const extra = state.alts.noPave!.duration - state.alts.fast.duration;
+  const diff = Math.abs(extra) < 30
+    ? 'stesso tempo'
+    : Math.abs(Math.round(extra / 60)) + ' min ' + (extra > 0 ? 'in più' : 'in meno');
+
+  const hint = document.createElement('p');
+  hint.className = 'sum-hint';
+  hint.textContent = `Senza pavé: ${diff} rispetto al percorso veloce.`;
+  box.append(title, list, hint);
+}
+
+function renderRouteNotes() {
+  const box = $('#sum-notes');
+  box.innerHTML = '';
+  if (!state.route) return;
+
+  if (state.paveFailed) {
+    box.appendChild(alertEl('danger', 'Pavé non evitabile',
+      `Nessun percorso senza pavé: il migliore ne ha ${Math.round(state.route.paveMeters)} m.`,
+      'Cambia preferenza: scegli "Se conviene" o "Non conta".'));
+  } else if (state.pave === 'ifCheap' && state.route.paveMeters > 0 && !state.alts) {
+    box.appendChild(alertEl('warn', 'Nessun percorso senza pavé',
+      'Non c\'è un giro alternativo completamente libero dal pavé.',
+      'Uso "Solo lunghi": evito i tratti oltre 100 m.'));
+  }
+}
+
+function renderSummary() {
+  const r = state.route;
+  const coords = state.lastCoords;
+  if (!r || !coords) return;
   const sheet = $('#summary');
   sheet.hidden = false;
 
@@ -561,6 +714,8 @@ function renderSummary(r: RouteResult, coords: [number, number][]) {
   else add('niente pavé', 'good');
   if (r.psvMeters > 0) add(Math.round(r.psvMeters) + ' m in corsia riservata', 'good');
 
+  renderAlternatives();
+  renderRouteNotes();
   renderWarnings(coords);
 }
 
@@ -588,8 +743,9 @@ bindSeg('#seg-vehicle', 'v', (v) => {
 
 const PAVE_DESC: Record<PaveMode, string> = {
   ignore: 'Il pavé non conta: sceglie il percorso più veloce.',
-  ifLong: `Evita il pavé solo se il tratto supera ${PAVE_THRESHOLD_M} m.`,
-  never: 'Evita il pavé anche per pochi metri.'
+  ifLong: `Evita solo i tratti di pavé oltre ${PAVE_THRESHOLD_M} m; quelli brevi restano.`,
+  ifCheap: 'Evita tutto il pavé se il giro alternativo allunga poco; altrimenti evita solo i tratti lunghi.',
+  never: 'Nessun metro di pavé: se non esiste un percorso pulito, te lo dice.'
 };
 
 function updatePaveHint() {
@@ -598,6 +754,7 @@ function updatePaveHint() {
 
 bindSeg('#seg-pave', 'p', (v) => {
   state.pave = v as PaveMode;
+  state.altPref = null;
   localStorage.setItem('pave', v);
   updatePaveHint();
   if (state.route) compute().catch(() => {});
@@ -641,6 +798,7 @@ type Saved = {
   id: string; name: string;
   a: Pt; b: Pt; al: string; bl: string;
   v: Vehicle; p: PaveMode; e: EuroClass;
+  pa?: Alt;
   km: number; min: number; ts: number;
 };
 
@@ -666,6 +824,7 @@ function syncHash() {
   p.set('v', state.vehicle);
   p.set('p', state.pave);
   p.set('e', state.euro);
+  if (state.pave === 'ifCheap' && state.alts && state.alt) p.set('pa', state.alt);
   history.replaceState(null, '', '#' + p.toString());
 }
 
@@ -684,11 +843,13 @@ function applyHash(): boolean {
   const v = p.get('v');
   if (v === 'cc50' || v === 'cc125plus') { state.vehicle = v; syncSeg('#seg-vehicle', 'v', v); }
   const pv = p.get('p');
-  if (pv === 'ignore' || pv === 'ifLong' || pv === 'never') {
+  if (pv === 'ignore' || pv === 'ifLong' || pv === 'ifCheap' || pv === 'never') {
     state.pave = pv;
     syncSeg('#seg-pave', 'p', pv);
     updatePaveHint();
   }
+  const pa = p.get('pa');
+  state.altPref = pa === 'fast' || pa === 'noPave' ? pa : null;
   const ev = p.get('e');
   if (isEuroClass(ev)) {
     state.euro = ev;
@@ -730,6 +891,7 @@ function renderSaved() {
       closeSaved();
       state.vehicle = s.v; state.pave = s.p;
       state.euro = isEuroClass(s.e) ? s.e : 'unknown';
+      state.altPref = s.pa === 'fast' || s.pa === 'noPave' ? s.pa : null;
       syncSeg('#seg-vehicle', 'v', s.v);
       syncSeg('#seg-pave', 'p', s.p);
       updatePaveHint();
@@ -781,6 +943,7 @@ $('#save-confirm').addEventListener('click', () => {
     a: state.start, b: state.end,
     al: state.startLabel, bl: state.endLabel,
     v: state.vehicle, p: state.pave, e: state.euro,
+    pa: state.pave === 'ifCheap' && state.alts && state.alt ? state.alt : undefined,
     km: state.route.distance / 1000,
     min: Math.round(state.route.duration / 60),
     ts: Date.now()

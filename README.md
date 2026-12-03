@@ -11,7 +11,7 @@ volta, resta in cache e funziona anche con la rete ballerina.
 Cosa fa, in breve:
 
 - calcola il percorso sfruttando le corsie riservate dove la moto è ammessa;
-- evita il pavé, con tre livelli di fastidio;
+- evita il pavé, con quattro livelli di fastidio;
 - esclude le tangenziali se hai un 50 cc;
 - avvisa quando entri in Area B o Area C, in base alla classe Euro del mezzo;
 - dice se le ZTL che attraversi ammettono le moto;
@@ -48,12 +48,18 @@ Tutto il resto è MapLibre con la cartografia gratuita di OpenFreeMap.
 tangenziali vengono escluse; con 125+ sono percorribili (art. 175 c.2-bis CdS,
 come modificato dalla L. 177/2024).
 
-**Pavé.** Tre modalità:
+**Pavé.** Quattro modalità:
 
 - *Non conta* — il pavé non entra nel costo: vince il percorso più veloce.
 - *Solo lunghi* — evita il pavé solo quando il tratto supera i 100 m consecutivi
   (penalità 3×); sotto quella soglia il costo cresce appena dell'1%.
-- *Evita sempre* — ogni metro di pavé costa 6×, quindi si allunga pur di evitarlo.
+- *Se conviene* — calcola anche un percorso completamente senza pavé e lo sceglie
+  se allunga poco (al massimo il 15%, con almeno 90 secondi di tolleranza e non
+  oltre 4 minuti). In ogni caso mostra i due percorsi e lascia scegliere; se il
+  giro pulito allunga troppo, resta selezionato quello "solo lunghi".
+- *Evita sempre* — gli archi in pavé vengono esclusi dal calcolo: o il percorso
+  è senza pavé, o l'app dice esplicitamente che non è possibile evitarlo e
+  suggerisce di cambiare preferenza.
 
 **Zone.** L'app non blocca mai: avvisa soltanto.
 
@@ -76,7 +82,8 @@ promemoria, non una verifica.
 (stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
 
 **Percorsi salvati e link.** Il percorso corrente finisce nell'hash dell'URL
-(`#a=…&b=…&v=…&p=…&e=…`): il tasto *Condividi* manda quel link, e chi lo apre
+(`#a=…&b=…&v=…&p=…&e=…`, più `pa=fast|noPave` quando in "Se conviene" hai
+scelto un percorso): il tasto *Condividi* manda quel link, e chi lo apre
 vede lo stesso percorso già calcolato. I percorsi salvati stanno in
 `localStorage`.
 

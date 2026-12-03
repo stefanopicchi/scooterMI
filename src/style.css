@@ -174,9 +174,21 @@ html, body {
 .tag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .sum-pave, .sum-euro { display: grid; gap: 6px; }
 .pave-label, .sum-euro label { color: var(--muted); font-size: 13px; }
-.sum-pave .seg { width: 100%; }
-.sum-pave .seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+.sum-pave .seg { width: 100%; flex-wrap: wrap; row-gap: 2px; }
+.sum-pave .seg button { flex: 1 1 auto; padding-left: 6px; padding-right: 6px; }
 .sum-hint { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+#sum-alts { display: grid; gap: 6px; }
+.alt-title { color: var(--muted); font-size: 13px; }
+.alt-list { display: grid; gap: 6px; }
+.alt {
+  display: grid; gap: 1px; text-align: left; font: inherit; cursor: pointer;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink);
+}
+.alt strong { font-size: 13px; }
+.alt span { color: var(--muted); font-size: 11.5px; }
+.alt.on { border-color: var(--route); background: color-mix(in srgb, var(--route) 10%, transparent); }
+.alt.on strong { color: var(--route); }
 .sum-euro select {
   width: 100%; border: 1px solid var(--line); border-radius: 10px;
   padding: 8px 10px; font: inherit; font-size: 13px;
@@ -184,7 +196,8 @@ html, body {
 }
 .sum-euro select:focus { border-color: var(--route); }
 
-#sum-warn { display: grid; gap: 6px; }
+#sum-warn, #sum-notes { display: grid; gap: 6px; }
+#sum-warn:empty, #sum-notes:empty { display: none; }
 .alert {
   padding: 8px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
   line-height: 1.35;

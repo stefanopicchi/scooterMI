@@ -7,11 +7,16 @@ export const F_PSV = 1 << 0;
 export const F_PAVE = 1 << 1;
 export const F_MOTORWAY = 1 << 2;
 
-export type PaveMode = 'never' | 'ifLong' | 'ignore';
+export type PaveMode = 'never' | 'ifCheap' | 'ifLong' | 'ignore';
 export type Vehicle = 'cc50' | 'cc125plus';
 
 /** Soglia oltre la quale un tratto in pavé conta come "da evitare". */
 export const PAVE_THRESHOLD_M = 100;
+
+/** Quanto può allungare il giro senza pavé per essere preso in automatico. */
+export const PAVE_DETOUR_MAX_RATIO = 0.15;
+export const PAVE_DETOUR_MAX_S = 240;
+export const PAVE_DETOUR_MIN_S = 90;
 
 export interface GraphMeta {
   minLon: number; minLat: number; maxLon: number; maxLat: number;
@@ -152,6 +157,8 @@ class Heap {
 export interface RouteOptions {
   vehicle: Vehicle;
   pave: PaveMode;
+  /** Se true gli archi in pavé vengono esclusi: o il percorso è pulito, o non esiste. */
+  avoidPave?: boolean;
 }
 
 export interface RouteResult {
@@ -168,8 +175,21 @@ export interface RouteResult {
 export function paveCost(runMeters: number, mode: PaveMode): number {
   if (mode === 'ignore') return 1;
   if (mode === 'never') return 6;
-  // ifLong: fastidio solo se il tratto è lungo
+  // ifLong / ifCheap: fastidio solo se il tratto è lungo
   return runMeters > PAVE_THRESHOLD_M ? 3 : 1.03;
+}
+
+/**
+ * "Se conviene": il percorso senza pavé viene preso in automatico solo se
+ * allunga poco rispetto a quello veloce.
+ */
+export function paveDetourOk(fast: RouteResult, noPave: RouteResult): boolean {
+  const extra = noPave.duration - fast.duration;
+  const limit = Math.min(
+    Math.max(fast.duration * PAVE_DETOUR_MAX_RATIO, PAVE_DETOUR_MIN_S),
+    PAVE_DETOUR_MAX_S
+  );
+  return extra <= limit;
 }
 
 export function findRoute(
@@ -202,6 +222,7 @@ export function findRoute(
       if (done[v]) continue;
       const f = g.flags[a];
       if (opts.vehicle === 'cc50' && (f & F_MOTORWAY)) continue;
+      if (opts.avoidPave && (f & F_PAVE)) continue;
 
       const seconds = g.len[a] / (g.speed[a] / 3.6);
       let cost = seconds;
