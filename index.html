@@ -5,8 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="description" content="Percorsi per scooter a Milano: corsie riservate, zone a traffico limitato, pavé." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ScooterMI" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <script>
+    // Cattura il prompt di installazione anche se arriva prima del modulo.
+    addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      window.__scootermiInstall = e;
+    });
+  </script>
   <title>ScooterMI</title>
 </head>
 <body>
@@ -35,6 +46,16 @@
   </div>
 
   <div id="hint" hidden></div>
+
+  <div id="install" hidden>
+    <img src="/icon-192.png" alt="" width="42" height="42" />
+    <div class="install-copy">
+      <strong>Installa ScooterMI</strong>
+      <span>Aggiungila alla schermata Home</span>
+    </div>
+    <button id="install-go" type="button">Installa</button>
+    <button id="install-close" class="icon" type="button" aria-label="Chiudi">×</button>
+  </div>
 
   <footer id="dock">
     <div class="field" id="field-a" data-arm="start">
@@ -116,7 +137,32 @@
     </div>
   </div>
 
-  <div id="loading" hidden>
+  <div id="install-help" class="modal" hidden>
+    <div class="modal-card">
+      <header>
+        <strong>Installa ScooterMI</strong>
+        <button class="icon" id="install-help-close" aria-label="Chiudi">×</button>
+      </header>
+      <div class="install-help-body">
+        <p><strong>iPhone / iPad</strong></p>
+        <ol>
+          <li>Tocca <strong>Condividi</strong> (il quadrato con la freccia).</li>
+          <li>Scegli <strong>Aggiungi alla schermata Home</strong>.</li>
+          <li>Tocca <strong>Aggiungi</strong>.</li>
+        </ol>
+        <p><strong>Android</strong></p>
+        <p>Menu <strong>⋮</strong> → <strong>Installa app</strong> (oppure “Aggiungi alla schermata Home”).</p>
+        <p class="sum-hint">Si apre a schermo intero, come un'app, e usa l'ultima mappa scaricata anche senza rete.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="loading">
+    <div class="cover">
+      <img src="/icon.svg" alt="" width="104" height="104" />
+      <strong>ScooterMI</strong>
+      <span>Percorsi per scooter a Milano</span>
+    </div>
     <div class="spinner"></div>
     <p id="loading-txt">Carico la mappa…</p>
     <button id="loading-retry" hidden>Riprova</button>

@@ -87,6 +87,11 @@ scelto un percorso): il tasto *Condividi* manda quel link, e chi lo apre
 vede lo stesso percorso già calcolato. I percorsi salvati stanno in
 `localStorage`.
 
+**Installazione sul telefono.** Aprendo il sito da mobile compare un banner
+*Installa ScooterMI*: su Android usa il prompt del browser, su iPhone mostra i
+passaggi (Condividi → Aggiungi alla schermata Home). L'app si apre a schermo
+intero con l'icona dello scooter e, dopo il primo avvio, parte anche senza rete.
+
 ---
 
 ## Sviluppo

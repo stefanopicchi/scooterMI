@@ -31,14 +31,19 @@ const hit = (x, y, s, t) => (s.type === 'ring'
   ? Math.abs(Math.hypot(x - s.cx, y - s.cy) - s.r) < s.w / 2
   : s.pts.some((p, i) => i > 0 && segDist(x, y, s.pts[i - 1][0], s.pts[i - 1][1], p[0], p[1]) < s.w / 2));
 
-const sample = (x, y) => {
+const sample = (x, y, scale = 1) => {
   // dall'alto in basso: le linee chiare coprono i cerchi verdi
   let c = BG;
+  if (scale !== 1) {
+    // per l'icona maskable il disegno resta dentro la zona sicura
+    x = 256 + (x - 256) / scale;
+    y = 256 + (y - 256) / scale;
+  }
   for (const s of SHAPES) if (hit(x, y, s)) c = s.type === 'ring' ? GREEN : LIGHT;
   return c;
 };
 
-function draw(size) {
+function draw(size, scale = 1) {
   const SS = 3; // supersampling per bordi morbidi
   const buf = Buffer.alloc(size * size * 4);
   const k = size / 512;
@@ -46,7 +51,7 @@ function draw(size) {
     for (let px = 0; px < size; px++) {
       let r = 0, g = 0, b = 0;
       for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
-        const c = sample((px + (sx + 0.5) / SS) / k, (py + (sy + 0.5) / SS) / k);
+        const c = sample((px + (sx + 0.5) / SS) / k, (py + (sy + 0.5) / SS) / k, scale);
         r += c[0]; g += c[1]; b += c[2];
       }
       const n = SS * SS;
@@ -103,8 +108,12 @@ function png(size, rgba) {
   ]);
 }
 
-for (const size of [192, 512]) {
-  const file = `public/icon-${size}.png`;
-  fs.writeFileSync(file, png(size, draw(size)));
+for (const [size, file, scale] of [
+  [192, 'public/icon-192.png', 1],
+  [512, 'public/icon-512.png', 1],
+  [512, 'public/icon-maskable-512.png', 0.86],
+  [180, 'public/apple-touch-icon.png', 0.94]
+]) {
+  fs.writeFileSync(file, png(size, draw(size, scale)));
   console.log('scritto', file, (fs.statSync(file).size / 1024).toFixed(1), 'KB');
 }

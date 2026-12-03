@@ -995,6 +995,65 @@ $('#build-tag').textContent = 'versione ' + BUILD;
 $('#loading-retry').addEventListener('click', () => location.reload());
 $('#loading-reset').addEventListener('click', () => { void resetAppCache(); });
 
+// ------------------------------------------------------------------ installazione
+const standalone = matchMedia('(display-mode: standalone)').matches
+  || (navigator as any).standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const INSTALL_HIDE_MS = 14 * 24 * 60 * 60 * 1000;
+const installBox = $('#install');
+let installHiddenUntil = Number(localStorage.getItem('installHidden') || 0);
+let installPrompt: any = null;
+
+function showInstall() {
+  if (standalone || Date.now() < installHiddenUntil) return;
+  installBox.hidden = false;
+}
+
+function hideInstall(ms: number) {
+  installBox.hidden = true;
+  installHiddenUntil = Date.now() + ms;
+  localStorage.setItem('installHidden', String(installHiddenUntil));
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  showInstall();
+});
+
+// se il prompt è arrivato prima che il modulo fosse pronto
+if ((window as any).__scootermiInstall) {
+  installPrompt = (window as any).__scootermiInstall;
+  showInstall();
+}
+
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  hideInstall(365 * 24 * 60 * 60 * 1000);
+  showHint('ScooterMI installata');
+});
+
+// Su iPhone non esiste il prompt automatico: mostro le istruzioni.
+if (isIOS) showInstall();
+
+$('#install-close').addEventListener('click', () => hideInstall(INSTALL_HIDE_MS));
+$('#install-help-close').addEventListener('click', () => { $('#install-help').hidden = true; });
+$('#install-help').addEventListener('click', (e) => {
+  if (e.target === $('#install-help')) $('#install-help').hidden = true;
+});
+$('#install-go').addEventListener('click', async () => {
+  if (!installPrompt) {
+    $('#install-help').hidden = false;
+    return;
+  }
+  installPrompt.prompt();
+  const choice = await installPrompt.userChoice;
+  installPrompt = null;
+  if (choice.outcome === 'accepted') hideInstall(365 * 24 * 60 * 60 * 1000);
+  else hideInstall(INSTALL_HIDE_MS);
+});
+
 // Aggiornamento dell'app: registra il service worker forzando il controllo di
 // una nuova versione e ricarica quando prende il controllo. Senza questo, una
 // versione vecchia può restare in cache e continuare a mostrarsi per giorni.
