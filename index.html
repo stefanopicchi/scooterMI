@@ -45,6 +45,10 @@
     <div id="results" hidden></div>
   </div>
 
+  <button id="btn-north" class="icon" type="button" aria-label="Raddrizza la mappa" title="Raddrizza la mappa">
+    <span id="north-arrow" aria-hidden="true">↑</span>
+  </button>
+
   <div id="hint" hidden></div>
 
   <div id="install" hidden>
@@ -112,8 +116,29 @@
       <p id="pave-desc" class="sum-hint"></p>
     </div>
     <div class="sum-actions">
+      <button id="sum-nav" type="button">Naviga</button>
       <button id="sum-save">Salva percorso</button>
       <button id="sum-share">Condividi</button>
+    </div>
+  </section>
+
+  <section id="nav" hidden>
+    <div class="nav-head">
+      <div class="nav-turn" id="nav-icon" aria-hidden="true">↑</div>
+      <div class="nav-copy">
+        <strong id="nav-instr" aria-live="polite">Cerco il segnale GPS…</strong>
+        <span id="nav-next"></span>
+      </div>
+      <button id="nav-exit" class="icon" type="button" aria-label="Termina navigazione">×</button>
+    </div>
+    <div class="nav-stats">
+      <div><strong id="nav-rem">—</strong><span>alla meta</span></div>
+      <div><strong id="nav-eta">—</strong><span>arrivo</span></div>
+      <div><strong id="nav-speed">—</strong><span>km/h</span></div>
+    </div>
+    <div class="nav-actions">
+      <button id="nav-recenter" type="button" hidden>Ricentra</button>
+      <button id="nav-stop" type="button">Termina</button>
     </div>
   </section>
 

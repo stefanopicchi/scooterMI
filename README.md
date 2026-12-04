@@ -81,6 +81,13 @@ come modificato dalla L. 177/2024).
 Permessi, residenza e targhe registrate non sono gestiti: l'avviso è un
 promemoria, non una verifica.
 
+**Navigazione dal vivo.** Dal riepilogo, *Naviga* avvia il GPS e segue il
+percorso: la mappa insegue la posizione, il pannello dice la manovra successiva
+con la distanza, il tempo rimanente e l'ora di arrivo. Se esci dal percorso per
+qualche decina di metri, ricalcola da dove sei. La bussola in alto a destra
+riporta sempre la mappa a nord su. Lo schermo resta acceso con il Wake Lock
+dove il browser lo supporta.
+
 **Ricerca.** Cerca tra le ~6.900 vie del grafo più una lista di luoghi noti
 (stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
 
@@ -126,6 +133,7 @@ nuovo elenco annuale delle corsie riservate.
 ```bash
 node tools/test-route.mjs                  # distanze e tempi su 5 tragitti
 node tools/test-zones.mjs                  # classi Euro e ZTL
+node tools/test-nav.mjs                    # istruzioni e avanzamento della navigazione
 node tools/show-route.mjs 45.4641 9.1919 45.4845 9.2045   # sequenza di vie
 node tools/make-icons.mjs                  # rigenera le icone PNG
 ```

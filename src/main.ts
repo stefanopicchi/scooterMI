@@ -9,6 +9,11 @@ import {
 import { loadZones, zonesCrossed, motoAllowed, zoneHours, type Zones, type ZonePoly } from './zones';
 import { EURO_LABEL, euroStatus, areaOpen, isEuroClass, type EuroClass } from './euro';
 import { POIS } from './pois';
+import {
+  buildNavRoute, projectOnRoute, remainingSeconds, nextStep, currentStep,
+  instructionText, turnGlyph, formatDistance, bearingBetween,
+  type NavRoute, type Projection
+} from './nav';
 
 declare const __BUILD__: string;
 const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
@@ -55,6 +60,46 @@ const state = {
   paveFailed: false
 };
 
+interface LiveNav {
+  active: boolean;
+  watch: number | null;
+  /** La mappa segue la posizione; si stacca quando l'utente trascina. */
+  follow: boolean;
+  marker: maplibregl.Marker | null;
+  route: NavRoute | null;
+  proj: Projection | null;
+  progress: number;
+  /** Ultimo segmento del percorso usato per la proiezione. */
+  seg: number;
+  heading: number;
+  speed: number | null;
+  last: { lat: number; lon: number; t: number } | null;
+  offCount: number;
+  lastReroute: number;
+  startedAt: number;
+  wake: any;
+  arrived: boolean;
+}
+
+const live: LiveNav = {
+  active: false,
+  watch: null,
+  follow: true,
+  marker: null,
+  route: null,
+  proj: null,
+  progress: 0,
+  seg: 0,
+  heading: 0,
+  speed: null,
+  last: null,
+  offCount: 0,
+  lastReroute: 0,
+  startedAt: 0,
+  wake: null,
+  arrived: false
+};
+
 // ------------------------------------------------------------------ tema
 function applyTheme(t: Theme) {
   document.documentElement.classList.toggle('dark', t === 'dark');
@@ -74,6 +119,29 @@ const map: MlMap = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), 'bottom-right');
+
+// Bussola in alto a destra: la freccia punta sempre a nord, il tocco riporta
+// la mappa a nord su e senza inclinazione.
+const northBtn = $('#btn-north');
+const northArrow = $('#north-arrow');
+
+function syncNorth() {
+  const bearing = map.getBearing();
+  northArrow.style.transform = `rotate(${-bearing}deg)`;
+  northBtn.classList.toggle('flat', Math.abs(bearing) < .5 && Math.abs(map.getPitch()) < .5);
+}
+
+map.on('rotate', syncNorth);
+map.on('pitch', syncNorth);
+syncNorth();
+
+northBtn.addEventListener('click', () => {
+  map.easeTo({
+    bearing: 0,
+    pitch: 0,
+    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450
+  });
+});
 
 const EMPTY = { type: 'FeatureCollection' as const, features: [] as any[] };
 
@@ -409,6 +477,7 @@ function showHint(msg: string) {
 }
 
 map.on('click', (e) => {
+  if (live.active) return;
   const pt = { lat: e.lngLat.lat, lon: e.lngLat.lng };
   setPoint(state.arm, pt);
 });
@@ -611,6 +680,303 @@ function selectAlt(alt: Alt) {
   setRoute(r, summaryEl.classList.contains('collapsed'));
 }
 
+// ---------------------------------------------------------------- navigazione
+const navEl = $('#nav');
+const navInstr = $('#nav-instr');
+const navNext = $('#nav-next');
+const navIcon = $('#nav-icon');
+const navRem = $('#nav-rem');
+const navEta = $('#nav-eta');
+const navSpeed = $('#nav-speed');
+const navRecenter = $('#nav-recenter') as HTMLButtonElement;
+
+function navDotEl() {
+  const d = document.createElement('div');
+  d.className = 'nav-dot';
+  const head = document.createElement('div');
+  head.className = 'heading';
+  const core = document.createElement('div');
+  core.className = 'core';
+  d.append(head, core);
+  return d;
+}
+
+function clockTime(ms: number) {
+  return new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function acquireWakeLock() {
+  const wl = (navigator as any).wakeLock;
+  if (!wl || typeof wl.request !== 'function') return;
+  try { live.wake = await wl.request('screen'); } catch { live.wake = null; }
+}
+
+function releaseWakeLock() {
+  try { live.wake?.release?.(); } catch { /* niente wake lock */ }
+  live.wake = null;
+}
+
+async function startNavigation() {
+  const g = state.graph;
+  const r = state.route;
+  const coords = state.lastCoords;
+  if (live.active || !g || !r || !coords) return;
+
+  live.active = true;
+  live.follow = true;
+  live.route = buildNavRoute(g, r);
+  live.proj = null;
+  live.progress = 0;
+  live.seg = 0;
+  live.heading = 0;
+  live.speed = null;
+  live.last = null;
+  live.offCount = 0;
+  live.lastReroute = 0;
+  live.startedAt = Date.now();
+  live.arrived = false;
+
+  document.body.classList.add('navigating');
+  navEl.hidden = false;
+  navInstr.textContent = 'Cerco il segnale GPS…';
+  navNext.textContent = '';
+  navIcon.textContent = '↑';
+  navRem.textContent = '—';
+  navEta.textContent = '—';
+  navSpeed.textContent = '—';
+  navRecenter.hidden = true;
+
+  live.marker = new maplibregl.Marker({ element: navDotEl(), anchor: 'center' })
+    .setLngLat(coords[0])
+    .addTo(map);
+  (map.getSource('route-alt') as any)?.setData(EMPTY);
+
+  map.easeTo({
+    center: coords[0],
+    zoom: Math.max(map.getZoom(), 15),
+    bearing: 0,
+    pitch: 0,
+    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700
+  });
+
+  if (!('geolocation' in navigator)) {
+    navInstr.textContent = 'GPS non disponibile';
+    navNext.textContent = 'Questo dispositivo non espone la posizione.';
+  } else {
+    live.watch = navigator.geolocation.watchPosition(onFix, onGeoError, {
+      enableHighAccuracy: true,
+      maximumAge: 1000,
+      timeout: 15000
+    });
+  }
+  void acquireWakeLock();
+}
+
+function stopNavigation(arrived = false) {
+  if (!live.active) return;
+  live.active = false;
+  live.arrived = false;
+
+  if (live.watch != null) {
+    navigator.geolocation.clearWatch(live.watch);
+    live.watch = null;
+  }
+  live.marker?.remove();
+  live.marker = null;
+  releaseWakeLock();
+
+  document.body.classList.remove('navigating');
+  navEl.hidden = true;
+
+  // Ridisegna il percorso (e l'eventuale alternativa) e riapre il riepilogo.
+  if (state.route && state.lastCoords) setRoute(state.route, true);
+  if (arrived) showHint('Sei arrivato a destinazione');
+}
+
+function onGeoError(err: GeolocationPositionError | Error) {
+  if (!live.active) return;
+  const denied = 'code' in err && err.code === 1;
+  navInstr.textContent = denied ? 'Posizione non consentita' : 'GPS non disponibile';
+  navNext.textContent = denied
+    ? 'Abilita la posizione nelle impostazioni del browser, poi riavvia la navigazione.'
+    : 'Cerco di nuovo il segnale…';
+  navIcon.textContent = '⚠';
+}
+
+function updateNavUI() {
+  const route = live.route;
+  if (!live.active || !route) return;
+
+  navRem.textContent = formatDistance(Math.max(0, route.distance - live.progress));
+  navSpeed.textContent = String(Math.round((live.speed ?? 0) * 3.6));
+
+  if (live.proj) {
+    const secs = remainingSeconds(route, live.proj);
+    navEta.textContent = clockTime(Date.now() + secs * 1000);
+  }
+
+  const next = nextStep(route.steps, live.progress);
+  if (next) {
+    const text = instructionText(next, Math.max(0, next.at - live.progress));
+    if (navInstr.textContent !== text) navInstr.textContent = text;
+    navIcon.textContent = turnGlyph(next.kind);
+  }
+
+  const cur = currentStep(route.steps, live.progress);
+  const sub = cur && cur.name ? `Su ${cur.name}` : '';
+  if (navNext.textContent !== sub) navNext.textContent = sub;
+}
+
+function checkArrival(proj: Projection) {
+  const route = live.route;
+  if (!route || live.arrived) return;
+  if (route.distance - proj.along > 25 || proj.off > 60) return;
+
+  live.arrived = true;
+  navInstr.textContent = 'Sei arrivato';
+  navNext.textContent = state.endLabel || 'Destinazione';
+  navRem.textContent = '0 m';
+  navSpeed.textContent = '0';
+  window.setTimeout(() => { if (live.arrived) stopNavigation(true); }, 2200);
+}
+
+function checkOffRoute(lat: number, lon: number, proj: Projection, accuracy: number) {
+  if (Date.now() - live.startedAt < 10000 || accuracy > 80) return;
+  if (proj.off > 55) live.offCount++;
+  else live.offCount = 0;
+  if (live.offCount < 3) return;
+
+  live.offCount = 0;
+  if (Date.now() - live.lastReroute < 8000) return;
+  live.lastReroute = Date.now();
+  void reroute(lat, lon);
+}
+
+async function reroute(lat: number, lon: number) {
+  const g = state.graph;
+  const old = state.route;
+  if (!g || !old || !live.active) return;
+
+  navNext.textContent = 'Fuori percorso: ricalcolo…';
+  const opts = {
+    vehicle: state.vehicle,
+    pave: state.pave === 'ifCheap' ? 'ifLong' as PaveMode : state.pave,
+    avoidPave: state.pave === 'never'
+  };
+  const starts = snapMany(g, lat, lon, 4);
+  const dest = old.path[old.path.length - 1];
+
+  let r: RouteResult | null = null;
+  for (const a of starts) {
+    if (a === dest) continue;
+    r = findRoute(g, a, dest, opts);
+    if (r) break;
+  }
+  if (!r && state.end) {
+    const ends = snapMany(g, state.end.lat, state.end.lon, 4);
+    for (const a of starts) {
+      for (const b of ends) {
+        if (a === b) continue;
+        r = findRoute(g, a, b, opts);
+        if (r) break;
+      }
+      if (r) break;
+    }
+  }
+  if (!r) {
+    navNext.textContent = 'Fuori percorso: nessuna alternativa';
+    return;
+  }
+
+  const coords: [number, number][] = r.path.map((i) => [g.lon[i] / 1e7, g.lat[i] / 1e7]);
+  state.route = r;
+  state.lastCoords = coords;
+  state.alts = null;
+  state.alt = null;
+  live.route = buildNavRoute(g, r);
+  live.proj = null;
+  live.progress = 0;
+  live.seg = 0;
+  live.offCount = 0;
+  drawRoute(g, coords, r);
+  updateNavUI();
+  showHint('Percorso ricalcolato');
+}
+
+function onFix(pos: GeolocationPosition) {
+  const coords = state.lastCoords;
+  const route = live.route;
+  if (!live.active || !coords || !route) return;
+
+  const c = pos.coords;
+  const lat = c.latitude, lon = c.longitude;
+  const accuracy = c.accuracy ?? 0;
+  const now = pos.timestamp || Date.now();
+  const prev = live.last;
+  const dt = prev ? (now - prev.t) / 1000 : 0;
+  const moved = prev ? haversine(prev.lat, prev.lon, lat, lon) : 0;
+
+  let speed = c.speed;
+  if (speed == null || !isFinite(speed)) speed = dt > 0.5 ? moved / dt : null;
+  live.speed = speed != null && isFinite(speed) ? Math.max(0, speed) : null;
+
+  if (speed != null && speed > 0.8 && c.heading != null && isFinite(c.heading)) {
+    live.heading = c.heading;
+  } else if (prev && moved > 3) {
+    live.heading = bearingBetween(prev.lat, prev.lon, lat, lon);
+  }
+
+  live.marker?.setLngLat([lon, lat]);
+  const el = live.marker?.getElement();
+  if (el) {
+    el.classList.toggle('weak', accuracy > 50);
+    const head = el.querySelector('.heading') as HTMLElement | null;
+    if (head) head.style.transform = `rotate(${live.heading}deg)`;
+  }
+
+  const proj = projectOnRoute(coords, route.cum, lat, lon, live.seg, 45, 8);
+  if (proj) {
+    live.proj = proj;
+    live.seg = proj.index;
+    live.progress = proj.along;
+    updateNavUI();
+    checkArrival(proj);
+    if (!live.arrived) checkOffRoute(lat, lon, proj, accuracy);
+  }
+
+  if (live.follow) {
+    map.easeTo({ center: [lon, lat], duration: 500, essential: true });
+  }
+
+  live.last = { lat, lon, t: now };
+}
+
+map.on('dragstart', () => {
+  if (!live.active) return;
+  live.follow = false;
+  navRecenter.hidden = false;
+});
+
+navRecenter.addEventListener('click', () => {
+  live.follow = true;
+  navRecenter.hidden = true;
+  if (live.last) {
+    map.easeTo({
+      center: [live.last.lon, live.last.lat],
+      zoom: Math.max(map.getZoom(), 16),
+      duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500
+    });
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && live.active && !live.wake) void acquireWakeLock();
+});
+
+$('#sum-nav').addEventListener('click', () => { void startNavigation(); });
+$('#nav-stop').addEventListener('click', () => stopNavigation(false));
+$('#nav-exit').addEventListener('click', () => stopNavigation(false));
+
 /** Disegna il percorso spezzandolo tra tratti normali e tratti in pavé. */
 function drawRoute(g: Graph, coords: [number, number][], r: RouteResult) {
   if (!r.arcs.length) return;
@@ -634,7 +1000,8 @@ function drawRoute(g: Graph, coords: [number, number][], r: RouteResult) {
   (map.getSource('route') as any)?.setData({ type: 'FeatureCollection', features });
 
   // In "Se conviene" l'altro percorso resta visibile, tratteggiato.
-  const other = state.alts
+  // Durante la navigazione mostro solo quello che stai seguendo.
+  const other = !live.active && state.alts
     ? (state.alt === 'fast' ? state.alts.noPave : state.alts.fast)
     : null;
   setAltRoute(g, other && other !== r ? other : null);
@@ -1219,4 +1586,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 // hook di diagnostica: utile sul telefono e per i test automatici
-(window as any).scootermi = { map, state, compute, ensureGraph, ensureZones, build: BUILD };
+(window as any).scootermi = {
+  map, state, compute, ensureGraph, ensureZones, build: BUILD,
+  startNav: startNavigation, stopNav: stopNavigation, live
+};

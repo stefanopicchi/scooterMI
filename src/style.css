@@ -89,9 +89,22 @@ html, body {
   font-size: 16px; cursor: pointer; display: grid; place-items: center;
 }
 
+/* Bussola: sta in alto a destra, accanto alla ricerca. La freccia indica
+   sempre il nord; il tasto riporta la mappa a nord su e senza inclinazione. */
+#btn-north {
+  position: absolute; top: 62px; right: 12px; z-index: 19;
+  width: 44px; height: 44px; border-radius: 12px;
+  color: var(--muted);
+}
+#btn-north:not(.flat) { color: var(--route); }
+#north-arrow {
+  display: block; font-size: 23px; line-height: 1;
+  transition: transform .12s linear;
+}
+
 /* ---------------------------------------------------------------- ricerca */
 #searchbar {
-  position: absolute; top: 62px; left: 12px; right: 12px; z-index: 19;
+  position: absolute; top: 62px; left: 12px; right: 64px; z-index: 19;
   display: flex; align-items: center; gap: 8px;
 }
 #q {
@@ -189,7 +202,10 @@ html, body {
   font-size: 12px; font-weight: 600; white-space: nowrap;
 }
 #summary.collapsed { max-height: none; overflow: visible; }
-#summary.collapsed > :not(.sum-head):not(#sum-alts):not(#sum-warn):not(#sum-notes) { display: none; }
+#summary.collapsed > :not(.sum-head):not(#sum-alts):not(#sum-warn):not(#sum-notes):not(.sum-actions) { display: none; }
+#summary.collapsed .sum-actions { display: grid; grid-template-columns: 1fr; }
+#summary.collapsed #sum-save,
+#summary.collapsed #sum-share { display: none; }
 #summary.collapsed #sum-warn,
 #summary.collapsed #sum-notes { display: flex; flex-wrap: wrap; gap: 5px; }
 #summary.collapsed #sum-warn:empty,
@@ -265,7 +281,66 @@ html, body {
   cursor: pointer;
 }
 .sum-actions button:active { transform: scale(.98); }
+#sum-nav {
+  grid-column: 1 / -1; padding: 11px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700;
+}
 #sum-share { background: var(--route); color: #fff; }
+
+/* ---------------------------------------------------------------- navigazione */
+#nav {
+  position: absolute; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: 21;
+  background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 12px 14px; display: grid; gap: 10px;
+  max-height: calc(100dvh - 150px - var(--safe-b)); overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nav-head { display: flex; align-items: center; gap: 12px; }
+.nav-turn {
+  flex: none; width: 48px; height: 48px; border-radius: 12px;
+  display: grid; place-items: center; font-size: 26px; font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent);
+}
+.nav-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
+#nav-instr { font-size: 15px; line-height: 1.3; }
+#nav-next {
+  color: var(--muted); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#nav-exit { flex: none; width: 32px; height: 32px; box-shadow: none; background: transparent; }
+.nav-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; text-align: center; }
+.nav-stats > div { display: grid; gap: 1px; }
+.nav-stats strong { font-size: 19px; letter-spacing: -.01em; }
+.nav-stats span { color: var(--muted); font-size: 11px; }
+.nav-actions { display: flex; gap: 8px; }
+.nav-actions button {
+  flex: 1; border: 0; border-radius: 10px; padding: 10px; font: inherit; font-weight: 700;
+  background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); cursor: pointer;
+}
+#nav-recenter { background: var(--route); color: #fff; }
+#nav-stop { background: var(--danger); color: #fff; }
+
+body.navigating #dock,
+body.navigating #summary,
+body.navigating #searchbar,
+body.navigating #install { display: none; }
+body.navigating .maplibregl-ctrl-bottom-right { display: none; }
+body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
+
+/* Il puntino della posizione: alone, centro e freccia che gira con la testa. */
+.nav-dot { width: 36px; height: 36px; position: relative; }
+.nav-dot .heading { position: absolute; inset: 0; transition: transform .2s linear; }
+.nav-dot .heading::before {
+  content: ""; position: absolute; left: 50%; top: -7px; margin-left: -7px;
+  border-left: 7px solid transparent; border-right: 7px solid transparent;
+  border-bottom: 11px solid var(--route);
+}
+.nav-dot .core {
+  position: absolute; left: 9px; top: 9px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--route); border: 3px solid #fff;
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--route) 20%, transparent), 0 2px 8px rgba(0, 0, 0, .35);
+}
+.nav-dot.weak .core { opacity: .55; }
 
 /* ---------------------------------------------------------------- finestre */
 .modal {
@@ -360,7 +435,9 @@ html, body {
 @media (min-width: 720px) {
   #bar { padding: 14px 18px; }
   #searchbar { left: 18px; right: auto; width: 380px; top: 70px; }
+  #btn-north { top: 70px; right: 18px; }
   #install { left: 18px; right: auto; width: 420px; top: 122px; }
   #dock { left: 18px; right: auto; width: 520px; }
   #summary { left: 18px; right: auto; width: 420px; bottom: 96px; }
+  #nav { left: 18px; right: auto; width: 420px; bottom: 18px; }
 }
