@@ -2,8 +2,9 @@ import maplibregl, { type Map as MlMap, LngLatBounds } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import {
-  loadGraph, snapMany, findRoute, haversine, paveDetourOk, PAVE_THRESHOLD_M,
-  type Graph, type PaveMode, type Vehicle, type RouteResult, F_PAVE
+  loadGraph, snapMany, nearestNodes, findRoute, haversine, paveDetourOk, PAVE_THRESHOLD_M,
+  buildGraphIndex, connectableCombos, buildReverse, reachableTo, reachableFrom,
+  type Graph, type GraphIndex, type ReverseGraph, type PaveMode, type Vehicle, type RouteResult, type RouteCombo, F_PAVE
 } from './router';
 import { loadZones, zonesCrossed, motoAllowed, zoneHours, type Zones, type ZonePoly } from './zones';
 import { EURO_LABEL, euroStatus, areaOpen, isEuroClass, type EuroClass } from './euro';
@@ -37,6 +38,10 @@ const state = {
   arm: 'end' as 'start' | 'end',
   graph: null as Graph | null,
   graphPromise: null as Promise<Graph> | null,
+  /** Componenti del grafo, calcolate solo se serve il ripiego sul punto più vicino. */
+  gindex: null as GraphIndex | null,
+  /** Grafo trasposto, calcolato solo per il ripiego estremo. */
+  rev: null as ReverseGraph | null,
   index: null as { name: string; lat: number; lon: number; poi?: boolean }[] | null,
   zones: null as Zones | null,
   route: null as RouteResult | null,
@@ -86,6 +91,17 @@ function ensureOverlays() {
       paint: { 'line-color': ['match', ['get', 'tipo'], 'AREA_C', '#dc2626', '#ea580c'], 'line-width': 1.5, 'line-opacity': .45 }
     });
   }
+  if (!map.getSource('route-alt')) {
+    map.addSource('route-alt', { type: 'geojson', data: EMPTY });
+    map.addLayer({
+      id: 'route-alt-line', type: 'line', source: 'route-alt',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#64748b', 'line-width': 4,
+        'line-opacity': .5, 'line-dasharray': [2, 2]
+      }
+    });
+  }
   if (!map.getSource('route')) {
     map.addSource('route', { type: 'geojson', data: EMPTY });
     map.addLayer({
@@ -116,8 +132,8 @@ function ensureOverlays() {
 map.on('load', ensureOverlays);
 map.on('style.load', ensureOverlays);
 
-const markerA = new maplibregl.Marker({ element: pinEl('a') }).setLngLat([0, 0]);
-const markerB = new maplibregl.Marker({ element: pinEl('b') }).setLngLat([0, 0]);
+const markerA = new maplibregl.Marker({ element: pinEl('a'), anchor: 'bottom' }).setLngLat([0, 0]);
+const markerB = new maplibregl.Marker({ element: pinEl('b'), anchor: 'bottom' }).setLngLat([0, 0]);
 
 function pinEl(kind: 'a' | 'b') {
   const d = document.createElement('div');
@@ -410,56 +426,120 @@ async function compute() {
   if (!state.start || !state.end) return;
   const g = await ensureGraph();
 
-  // il nodo più vicino può essere cieco (senso unico, vicolo): provo i primi tre
-  const starts = snapMany(g, state.start.lat, state.start.lon, 3);
-  const ends = snapMany(g, state.end.lat, state.end.lon, 3);
-  const combos: { a: number; b: number; d: number }[] = [];
-  for (const a of starts) for (const b of ends) {
-    if (a === b) continue;
-    combos.push({ a, b, d: haversine(g.lat[a] / 1e7, g.lon[a] / 1e7, state.start!.lat, state.start!.lon) +
-      haversine(g.lat[b] / 1e7, g.lon[b] / 1e7, state.end!.lat, state.end!.lon) });
-  }
-  combos.sort((x, y) => x.d - y.d);
+  // il nodo più vicino può essere cieco (senso unico, vicolo): provo i primi quattro
+  const starts = snapMany(g, state.start.lat, state.start.lon, 4);
+  const ends = snapMany(g, state.end.lat, state.end.lon, 4);
+  const combos = makeCombos(g, starts, ends);
 
   state.alts = null;
   state.alt = null;
   state.paveFailed = false;
 
-  let r: RouteResult | null;
+  let choice = chooseRoute(g, combos);
+  let usedFallback = false;
+
+  // Se quei nodi non sono collegati (click su una particella isolata, fuori
+  // dalla rete, o nodo di sola uscita), riparto dai punti più vicini che
+  // appartengono davvero alla stessa componente del grafo.
+  if (!choice.r) {
+    usedFallback = true;
+    showHint('Nessun percorso diretto: cerco il punto più vicino…');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const gidx = state.gindex || (state.gindex = buildGraphIndex(g));
+    const fallback = connectableCombos(
+      g, gidx,
+      state.start.lat, state.start.lon,
+      state.end.lat, state.end.lon,
+      4
+    );
+    choice = chooseRoute(g, fallback);
+  }
+
+  const opts = { vehicle: state.vehicle, pave: state.pave };
+
+  // Ultimo ripiego: il punto di partenza più vicino che può davvero
+  // raggiungere l'arrivo. Serve quando il click cade fuori dalla rete o su
+  // una strada a senso unico che porta lontano dalla destinazione.
+  if (!choice.r) {
+    const gidx = state.gindex || (state.gindex = buildGraphIndex(g));
+    const endsMain = nearestNodes(g, state.end.lat, state.end.lon, 8,
+      (i) => gidx.comp[i] === gidx.main && gidx.hasIn[i] === 1);
+    if (endsMain.length) {
+      const rev = state.rev || (state.rev = buildReverse(g));
+      const reach = reachableTo(g, rev, endsMain, opts);
+      const startsNear = nearestNodes(g, state.start.lat, state.start.lon, 6,
+        (i) => reach[i] === 1 && g.offset[i] !== g.offset[i + 1]);
+      if (startsNear.length) choice = chooseRoute(g, makeCombos(g, startsNear, endsMain));
+    }
+  }
+
+  if (!choice.r) {
+    const gidx = state.gindex || (state.gindex = buildGraphIndex(g));
+    const startsMain = nearestNodes(g, state.start.lat, state.start.lon, 8,
+      (i) => gidx.comp[i] === gidx.main && g.offset[i] !== g.offset[i + 1]);
+    if (startsMain.length) {
+      const reach = reachableFrom(g, startsMain, opts);
+      const endsNear = nearestNodes(g, state.end.lat, state.end.lon, 6,
+        (i) => reach[i] === 1 && gidx.hasIn[i] === 1);
+      if (endsNear.length) choice = chooseRoute(g, makeCombos(g, startsMain, endsNear));
+    }
+  }
+
+  state.alts = choice.alts || null;
+  state.alt = choice.alt || null;
+  state.paveFailed = !!choice.paveFailed;
+
+  if (!choice.r) { showHint('Nessun percorso trovato'); return; }
+  if (usedFallback) showHint('Percorso agganciato al punto più vicino');
+  setRoute(choice.r, true);
+}
+
+interface RouteChoice {
+  r: RouteResult | null;
+  alts?: { fast: RouteResult; noPave: RouteResult | null };
+  alt?: Alt | null;
+  paveFailed?: boolean;
+}
+
+function makeCombos(g: Graph, starts: number[], ends: number[]): RouteCombo[] {
+  const combos: RouteCombo[] = [];
+  for (const a of starts) for (const b of ends) {
+    if (a === b) continue;
+    const da = haversine(g.lat[a] / 1e7, g.lon[a] / 1e7, state.start!.lat, state.start!.lon);
+    const db = haversine(g.lat[b] / 1e7, g.lon[b] / 1e7, state.end!.lat, state.end!.lon);
+    combos.push({ a, b, d: da + db });
+  }
+  combos.sort((x, y) => x.d - y.d);
+  return combos;
+}
+
+/** Sceglie il percorso in base alla modalità pavé, con eventuali alternative. */
+function chooseRoute(g: Graph, combos: RouteCombo[]): RouteChoice {
   if (state.pave === 'ifCheap') {
     // Due percorsi: quello "solo lunghi" e quello completamente senza pavé.
     const pair = bestPair(g, combos);
-    if (!pair) {
-      r = null;
-    } else if (pair.noPave && pair.fast.paveMeters > 0) {
-      state.alts = pair;
+    if (!pair) return { r: null };
+    if (pair.noPave && pair.fast.paveMeters > 0) {
       const auto: Alt = paveDetourOk(pair.fast, pair.noPave) ? 'noPave' : 'fast';
       const pick = state.altPref || auto;
-      state.alt = pick;
-      r = pick === 'noPave' ? pair.noPave : pair.fast;
-    } else {
-      r = pair.fast;
+      return { r: pick === 'noPave' ? pair.noPave : pair.fast, alts: pair, alt: pick };
     }
-  } else if (state.pave === 'never') {
-    // Nessun compromesso: se il percorso pulito non esiste, si dice.
-    const clean = bestRoute(g, combos, 'ignore', true);
-    if (clean) {
-      r = clean;
-      state.alt = 'noPave';
-    } else {
-      r = bestRoute(g, combos, 'ifLong');
-      state.paveFailed = !!r;
-    }
-  } else {
-    r = bestRoute(g, combos, state.pave);
+    return { r: pair.fast };
   }
 
-  if (!r) { showHint('Nessun percorso trovato'); return; }
-  setRoute(r, true);
+  if (state.pave === 'never') {
+    // Nessun compromesso: se il percorso pulito non esiste, si dice.
+    const clean = bestRoute(g, combos, 'ignore', true);
+    if (clean) return { r: clean, alt: 'noPave' };
+    const r = bestRoute(g, combos, 'ifLong');
+    return { r, paveFailed: !!r };
+  }
+
+  return { r: bestRoute(g, combos, state.pave) };
 }
 
 /** Primo percorso valido tra le combinazioni di nodi agganciati. */
-function bestRoute(g: Graph, combos: { a: number; b: number }[], pave: PaveMode, avoidPave = false): RouteResult | null {
+function bestRoute(g: Graph, combos: RouteCombo[], pave: PaveMode, avoidPave = false): RouteResult | null {
   for (const c of combos) {
     const r = findRoute(g, c.a, c.b, { vehicle: state.vehicle, pave, avoidPave });
     if (r) return r;
@@ -472,7 +552,7 @@ function bestRoute(g: Graph, combos: { a: number; b: number }[], pave: PaveMode,
  * Il secondo viene cercato prima sugli stessi nodi agganciati del primo,
  * così il confronto è onesto; solo se lì non esiste si prova altrove.
  */
-function bestPair(g: Graph, combos: { a: number; b: number }[]) {
+function bestPair(g: Graph, combos: RouteCombo[]) {
   let fast: RouteResult | null = null;
   let fastCombo = -1;
   for (let i = 0; i < combos.length; i++) {
@@ -501,11 +581,24 @@ function setRoute(r: RouteResult, fit = false) {
   renderSummary();
   syncHash();
 
-  if (fit) {
-    const bnd = new LngLatBounds();
-    for (const c of coords) bnd.extend(c);
-    map.fitBounds(bnd, { padding: { top: 90, bottom: 220, left: 40, right: 40 }, duration: 600 });
-  }
+  if (fit) fitRoute(coords);
+}
+
+/** Inquadra il percorso lasciando libera la parte coperta dal riepilogo. */
+function fitRoute(coords: [number, number][]) {
+  const bnd = new LngLatBounds();
+  for (const c of coords) bnd.extend(c);
+  const sheet = $('#summary');
+  const rect = sheet.hidden ? null : sheet.getBoundingClientRect();
+  const top = 112;
+  const bottom = rect
+    ? Math.min(Math.max(innerHeight - rect.top + 14, 180), Math.floor(innerHeight * .66))
+    : 130;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  map.fitBounds(bnd, {
+    padding: { top, bottom, left: 36, right: 36 },
+    duration: reduce ? 0 : 600
+  });
 }
 
 function selectAlt(alt: Alt) {
@@ -514,7 +607,8 @@ function selectAlt(alt: Alt) {
   if (!r) return;
   state.alt = alt;
   state.altPref = alt;
-  setRoute(r);
+  // Con i dettagli aperti non sposto la mappa: l'utente sta leggendo.
+  setRoute(r, summaryEl.classList.contains('collapsed'));
 }
 
 /** Disegna il percorso spezzandolo tra tratti normali e tratti in pavé. */
@@ -538,6 +632,27 @@ function drawRoute(g: Graph, coords: [number, number][], r: RouteResult) {
   features.push(feature(cur, curPave));
 
   (map.getSource('route') as any)?.setData({ type: 'FeatureCollection', features });
+
+  // In "Se conviene" l'altro percorso resta visibile, tratteggiato.
+  const other = state.alts
+    ? (state.alt === 'fast' ? state.alts.noPave : state.alts.fast)
+    : null;
+  setAltRoute(g, other && other !== r ? other : null);
+}
+
+function setAltRoute(g: Graph, r: RouteResult | null) {
+  const src = map.getSource('route-alt') as any;
+  if (!src) return;
+  if (!r) { src.setData(EMPTY); return; }
+  const coords: [number, number][] = r.path.map((i) => [g.lon[i] / 1e7, g.lat[i] / 1e7]);
+  src.setData({
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: coords }
+    }]
+  });
 }
 
 function feature(coords: [number, number][], pave: number) {
@@ -635,10 +750,34 @@ function altSummary(r: RouteResult) {
   return bits.join(' · ');
 }
 
+const summaryEl = $('#summary');
+const sumToggle = $('#sum-toggle');
+
+function setSummaryCollapsed(collapsed: boolean) {
+  summaryEl.classList.toggle('collapsed', collapsed);
+  sumToggle.textContent = collapsed ? 'Dettagli ▾' : 'Meno ▴';
+  sumToggle.setAttribute('aria-expanded', String(!collapsed));
+  sumToggle.setAttribute('aria-label', collapsed ? 'Mostra dettagli' : 'Nascondi dettagli');
+}
+
+sumToggle.addEventListener('click', () => {
+  setSummaryCollapsed(!summaryEl.classList.contains('collapsed'));
+});
+
 function renderAlternatives() {
   const box = $('#sum-alts');
   box.innerHTML = '';
   box.hidden = !state.alts;
+
+  // Quando c'è da scegliere, il riepilogo parte compatto: si vede la mappa.
+  if (state.alts && !summaryEl.dataset.altAuto) {
+    summaryEl.dataset.altAuto = '1';
+    setSummaryCollapsed(true);
+  } else if (!state.alts && summaryEl.dataset.altAuto) {
+    delete summaryEl.dataset.altAuto;
+    setSummaryCollapsed(false);
+  }
+
   if (!state.alts) return;
 
   const title = document.createElement('span');
@@ -722,6 +861,13 @@ function renderSummary() {
 $('#sum-close').addEventListener('click', () => {
   $('#summary').hidden = true;
   (map.getSource('route') as any)?.setData(EMPTY);
+  (map.getSource('route-alt') as any)?.setData(EMPTY);
+  state.route = null;
+  state.lastCoords = null;
+  state.alts = null;
+  state.alt = null;
+  delete summaryEl.dataset.altAuto;
+  setSummaryCollapsed(false);
 });
 
 // ------------------------------------------------------------------ controlli

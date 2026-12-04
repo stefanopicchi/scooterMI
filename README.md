@@ -11,6 +11,7 @@ volta, resta in cache e funziona anche con la rete ballerina.
 Cosa fa, in breve:
 
 - calcola il percorso sfruttando le corsie riservate dove la moto è ammessa;
+- se un punto è fuori rete o su una particella isolata, aggancia partenza e arrivo al nodo collegato più vicino;
 - evita il pavé, con quattro livelli di fastidio;
 - esclude le tangenziali se hai un 50 cc;
 - avvisa quando entri in Area B o Area C, in base alla classe Euro del mezzo;
@@ -56,7 +57,9 @@ come modificato dalla L. 177/2024).
 - *Se conviene* — calcola anche un percorso completamente senza pavé e lo sceglie
   se allunga poco (al massimo il 15%, con almeno 90 secondi di tolleranza e non
   oltre 4 minuti). In ogni caso mostra i due percorsi e lascia scegliere; se il
-  giro pulito allunga troppo, resta selezionato quello "solo lunghi".
+  giro pulito allunga troppo, resta selezionato quello "solo lunghi". Entrambi
+  restano disegnati sulla mappa (lo scelto pieno, l'altro tratteggiato) e il
+  riepilogo si compatta per non nasconderli.
 - *Evita sempre* — gli archi in pavé vengono esclusi dal calcolo: o il percorso
   è senza pavé, o l'app dice esplicitamente che non è possibile evitarlo e
   suggerisce di cambiare preferenza.

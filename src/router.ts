@@ -95,16 +95,18 @@ export function snap(g: Graph, lat: number, lon: number): number {
   return snapMany(g, lat, lon, 1)[0];
 }
 
-/**
- * I k nodi più vicini da cui esiste almeno un arco in uscita.
- * Serve perché il nodo più vicino in linea d'aria può essere un vicolo chiuso
- * o l'estremo di una strada a senso unico: da lì il percorso non parte.
- */
-export function snapMany(g: Graph, lat: number, lon: number, k = 3): number[] {
+/** I k nodi più vicini che soddisfano un eventuale filtro. */
+export function nearestNodes(
+  g: Graph,
+  lat: number,
+  lon: number,
+  k = 3,
+  accept?: (node: number) => boolean
+): number[] {
   const best: { i: number; d: number }[] = [];
   const cosLat = Math.cos(lat * rad);
   for (let i = 0; i < g.meta.nodeCount; i++) {
-    if (g.offset[i] === g.offset[i + 1]) continue;
+    if (accept && !accept(i)) continue;
     const dLat = g.lat[i] / 1e7 - lat;
     const dLon = (g.lon[i] / 1e7 - lon) * cosLat;
     const d = dLat * dLat + dLon * dLon;
@@ -115,6 +117,208 @@ export function snapMany(g: Graph, lat: number, lon: number, k = 3): number[] {
     if (best.length > k) best.pop();
   }
   return best.map((b) => b.i);
+}
+
+/**
+ * I k nodi più vicini da cui esiste almeno un arco in uscita.
+ * Serve perché il nodo più vicino in linea d'aria può essere un vicolo chiuso
+ * o l'estremo di una strada a senso unico: da lì il percorso non parte.
+ */
+export function snapMany(g: Graph, lat: number, lon: number, k = 3): number[] {
+  return nearestNodes(g, lat, lon, k, (i) => g.offset[i] !== g.offset[i + 1]);
+}
+
+export interface GraphIndex {
+  /** Componente debole di ogni nodo (radice dell'union-find, compressa). */
+  comp: Int32Array;
+  /** Dimensione della componente; valida solo sugli indici che sono radici. */
+  size: Int32Array;
+  /** Componente più grande: quasi sempre la rete stradale principale. */
+  main: number;
+  /** 1 se il nodo ha almeno un arco entrante. */
+  hasIn: Uint8Array;
+}
+
+/**
+ * Indice delle componenti deboli e dei nodi raggiungibili.
+ * Serve per agganciare partenza e arrivo a punti davvero collegati tra loro,
+ * anche quando il click cade su una particella isolata del grafo.
+ */
+export function buildGraphIndex(g: Graph): GraphIndex {
+  const n = g.meta.nodeCount;
+  const comp = new Int32Array(n);
+  const size = new Int32Array(n).fill(1);
+  for (let i = 0; i < n; i++) comp[i] = i;
+
+  const find = (x: number) => {
+    let r = x;
+    while (comp[r] !== r) r = comp[r];
+    while (comp[x] !== x) {
+      const next = comp[x];
+      comp[x] = r;
+      x = next;
+    }
+    return r;
+  };
+
+  for (let u = 0; u < n; u++) {
+    for (let a = g.offset[u]; a < g.offset[u + 1]; a++) {
+      const ru = find(u), rv = find(g.to[a]);
+      if (ru === rv) continue;
+      if (size[ru] < size[rv]) {
+        comp[ru] = rv;
+        size[rv] += size[ru];
+      } else {
+        comp[rv] = ru;
+        size[ru] += size[rv];
+      }
+    }
+  }
+
+  let main = 0;
+  const finalSize = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    comp[i] = find(i);
+    finalSize[comp[i]]++;
+  }
+  for (let i = 0; i < n; i++) {
+    if (finalSize[i] > finalSize[main]) main = i;
+  }
+
+  const hasIn = new Uint8Array(n);
+  const arcs = g.meta.arcCount;
+  for (let a = 0; a < arcs; a++) hasIn[g.to[a]] = 1;
+
+  return { comp, size: finalSize, main, hasIn };
+}
+
+export interface RouteCombo {
+  a: number;
+  b: number;
+  /** Somma delle distanze in linea d'aria dai due click. */
+  d: number;
+}
+
+/**
+ * Combinazioni di partenza/arrivo vicine ai click ma nella stessa componente.
+ * Includendo sempre la componente principale, un click su una particella
+ * scollegata finisce sul punto più vicino della rete vera.
+ */
+export function connectableCombos(
+  g: Graph,
+  index: GraphIndex,
+  startLat: number,
+  startLon: number,
+  endLat: number,
+  endLon: number,
+  k = 4
+): RouteCombo[] {
+  const starts = nearestNodes(g, startLat, startLon, 3, (i) => g.offset[i] !== g.offset[i + 1]);
+  const ends = nearestNodes(g, endLat, endLon, 3, (i) => index.hasIn[i] === 1);
+  const comps = new Set<number>([index.main]);
+  for (const i of starts) comps.add(index.comp[i]);
+  for (const i of ends) comps.add(index.comp[i]);
+
+  const seen = new Set<string>();
+  const out: RouteCombo[] = [];
+  for (const c of comps) {
+    const as = nearestNodes(g, startLat, startLon, k,
+      (i) => index.comp[i] === c && g.offset[i] !== g.offset[i + 1]);
+    const bs = nearestNodes(g, endLat, endLon, k,
+      (i) => index.comp[i] === c && index.hasIn[i] === 1);
+    for (const a of as) {
+      const da = haversine(g.lat[a] / 1e7, g.lon[a] / 1e7, startLat, startLon);
+      for (const b of bs) {
+        if (a === b) continue;
+        const key = a + ':' + b;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const db = haversine(g.lat[b] / 1e7, g.lon[b] / 1e7, endLat, endLon);
+        out.push({ a, b, d: da + db });
+      }
+    }
+  }
+  out.sort((x, y) => x.d - y.d);
+  return out;
+}
+
+export interface ReverseGraph {
+  offset: Uint32Array; // n + 1, archi raggruppati per nodo di arrivo
+  arc: Uint32Array;    // id dell'arco
+  from: Uint32Array;   // nodo di partenza dell'arco
+}
+
+/** Grafo trasposto, per capire da quali nodi si può raggiungere un arrivo. */
+export function buildReverse(g: Graph): ReverseGraph {
+  const n = g.meta.nodeCount;
+  const arcs = g.meta.arcCount;
+  const offset = new Uint32Array(n + 1);
+  for (let a = 0; a < arcs; a++) offset[g.to[a] + 1]++;
+  for (let i = 0; i < n; i++) offset[i + 1] += offset[i];
+
+  const arc = new Uint32Array(arcs);
+  const from = new Uint32Array(arcs);
+  const pos = offset.slice(0, n);
+  for (let u = 0; u < n; u++) {
+    for (let a = g.offset[u]; a < g.offset[u + 1]; a++) {
+      const v = g.to[a];
+      from[a] = u;
+      arc[pos[v]++] = a;
+    }
+  }
+  return { offset, arc, from };
+}
+
+/** Nodi da cui si può raggiungere almeno uno dei target, rispettando il mezzo. */
+export function reachableTo(
+  g: Graph,
+  rev: ReverseGraph,
+  targets: number[],
+  opts: RouteOptions
+): Uint8Array {
+  const n = g.meta.nodeCount;
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (const t of targets) {
+    if (!seen[t]) { seen[t] = 1; queue[tail++] = t; }
+  }
+  while (head < tail) {
+    const v = queue[head++];
+    for (let k = rev.offset[v]; k < rev.offset[v + 1]; k++) {
+      const a = rev.arc[k];
+      const f = g.flags[a];
+      if (opts.vehicle === 'cc50' && (f & F_MOTORWAY)) continue;
+      const u = rev.from[a];
+      if (!seen[u]) { seen[u] = 1; queue[tail++] = u; }
+    }
+  }
+  return seen;
+}
+
+/** Nodi raggiungibili da almeno uno dei punti di partenza, rispettando il mezzo. */
+export function reachableFrom(
+  g: Graph,
+  starts: number[],
+  opts: RouteOptions
+): Uint8Array {
+  const n = g.meta.nodeCount;
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (const s of starts) {
+    if (!seen[s]) { seen[s] = 1; queue[tail++] = s; }
+  }
+  while (head < tail) {
+    const u = queue[head++];
+    for (let a = g.offset[u]; a < g.offset[u + 1]; a++) {
+      const f = g.flags[a];
+      if (opts.vehicle === 'cc50' && (f & F_MOTORWAY)) continue;
+      const v = g.to[a];
+      if (!seen[v]) { seen[v] = 1; queue[tail++] = v; }
+    }
+  }
+  return seen;
 }
 
 // ------------------------------------------------------------------ heap

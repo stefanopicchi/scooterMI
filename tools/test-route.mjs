@@ -1,7 +1,8 @@
 // Verifica il grafo e il routing senza browser.
 // Uso: node tools/test-route.mjs
 import fs from 'fs';
-import { loadGraph, snap, findRoute, haversine, paveDetourOk } from '../src/router.ts';
+import { loadGraph, snap, snapMany, nearestNodes, findRoute, haversine, paveDetourOk,
+  buildGraphIndex, connectableCombos, buildReverse, reachableTo } from '../src/router.ts';
 
 const buf = fs.readFileSync('public/data/graph.bin');
 const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
@@ -77,6 +78,34 @@ ok(!paveDetourOk(fake(1800), fake(2041)), '+4 min e 1 s su 30 min: non conviene'
 const deepA = snap(g, 45.5140, 9.2120), deepB = snap(g, 45.4500, 9.1900);
 const strict = findRoute(g, deepA, deepB, { vehicle: 'cc125plus', pave: 'ignore', avoidPave: true });
 ok(!!strict && strict.paveMeters === 0, 'Bicocca -> Bocconi: percorso senza pavé con 0 m');
+
+// Un click su una particella isolata del grafo deve agganciarsi alla rete vera.
+const lonely = { lat: 45.450321, lon: 9.258751 };
+const duomo = { lat: 45.4642, lon: 9.1919 };
+const lonelyStarts = snapMany(g, lonely.lat, lonely.lon, 4);
+const duomoEnds = snapMany(g, duomo.lat, duomo.lon, 4);
+const lonelyDirect = lonelyStarts.some((a) => duomoEnds.some((b) =>
+  a !== b && findRoute(g, a, b, { vehicle: 'cc125plus', pave: 'ifLong' })));
+ok(!lonelyDirect, 'click su particella isolata: nessun percorso diretto');
+
+const gidx = buildGraphIndex(g);
+const rescued = connectableCombos(g, gidx, lonely.lat, lonely.lon, duomo.lat, duomo.lon, 4)
+  .some((c) => findRoute(g, c.a, c.b, { vehicle: 'cc125plus', pave: 'ifLong' }));
+ok(rescued, 'click su particella isolata: percorso dal punto più vicino');
+
+// Anche quando la destinazione è raggiungibile solo da nodi un po' più lontani,
+// il ripiego sul grafo trasposto deve trovare una partenza valida.
+const edgeA = { lat: 45.352023, lon: 9.310808 };
+const edgeB = { lat: 45.521748, lon: 9.029513 };
+const rev = buildReverse(g);
+const edgeEnds = nearestNodes(g, edgeB.lat, edgeB.lon, 8,
+  (i) => gidx.comp[i] === gidx.main && gidx.hasIn[i] === 1);
+const canReach = reachableTo(g, rev, edgeEnds, { vehicle: 'cc125plus', pave: 'ifLong' });
+const edgeStarts = nearestNodes(g, edgeA.lat, edgeA.lon, 6,
+  (i) => canReach[i] === 1 && g.offset[i] !== g.offset[i + 1]);
+const edgeRoute = edgeStarts.some((a) => edgeEnds.some((b) =>
+  findRoute(g, a, b, { vehicle: 'cc125plus', pave: 'ifLong' })));
+ok(edgeStarts.length > 0 && edgeRoute, 'click fuori rete: partenza agganciata al nodo raggiungibile più vicino');
 
 if (failed) {
   console.error(`\n${failed} test falliti`);
