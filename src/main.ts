@@ -198,23 +198,41 @@ function ensureOverlays() {
   if (state.lastCoords && state.graph && state.route && map.getSource('route')) {
     drawRoute(state.graph, state.lastCoords, state.route);
   }
-  tuneCityLabel();
+  hideMapCityLabel();
+  syncCityLabel();
 }
 
 /**
- * Lo stile scuro nasconde l'etichetta della città (Milano) già da zoom 12:
- * da vicino si vedrebbero solo i quartieri. La riportiamo visibile e leggibile
- * anche nello stile scuro, con lo stesso nome maiuscolo/minuscolo del chiaro.
+ * L'etichetta "Milan" è disegnata in HTML sopra la mappa: su alcuni telefoni
+ * il testo WebGL usciva con un glifo rovinato. Togliamo quindi quella
+ * originale dallo stile e teniamo la nostra allineata al punto della città.
  */
-function tuneCityLabel() {
-  if (state.theme !== 'dark' || !map.getLayer('place_city_large')) return;
-  map.setLayerZoomRange('place_city_large', 0, 24);
-  map.setLayoutProperty('place_city_large', 'text-size', 18);
-  map.setLayoutProperty('place_city_large', 'text-transform', 'none');
-  map.setPaintProperty('place_city_large', 'text-color', '#cbd5e1');
-  map.setPaintProperty('place_city_large', 'text-halo-color', 'rgba(0,0,0,.85)');
-  map.setPaintProperty('place_city_large', 'text-halo-width', 1.2);
+const CITY = { lng: 9.189634, lat: 45.464194 };
+const cityLabel = $('#city-label');
+
+function hideMapCityLabel() {
+  const exclude: any = ['!=', ['coalesce', ['get', 'name_en'], ['get', 'name']], 'Milan'];
+  for (const layer of map.getStyle().layers || []) {
+    if (layer.type !== 'symbol' || (layer as any)['source-layer'] !== 'place') continue;
+    const prev = map.getFilter(layer.id);
+    map.setFilter(layer.id, prev ? ['all', prev, exclude] : exclude);
+  }
 }
+
+function syncCityLabel() {
+  const p = map.project([CITY.lng, CITY.lat]);
+  const w = map.getContainer().clientWidth;
+  const h = map.getContainer().clientHeight;
+  const z = map.getZoom();
+  const show = z >= 5 && z <= 14 && p.x > -100 && p.x < w + 100 && p.y > -60 && p.y < h + 60;
+  cityLabel.hidden = !show;
+  if (!show) return;
+  cityLabel.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`;
+  cityLabel.style.opacity = z > 13 ? String(Math.max(0, 14 - z)) : '1';
+}
+
+map.on('move', syncCityLabel);
+map.on('resize', syncCityLabel);
 
 map.on('load', ensureOverlays);
 map.on('style.load', ensureOverlays);

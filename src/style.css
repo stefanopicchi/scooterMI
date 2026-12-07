@@ -50,6 +50,20 @@ html, body {
 
 #map { position: absolute; inset: 0; }
 
+/* L'etichetta della città è disegnata in HTML, non dalla mappa: su alcuni
+   telefoni il glifo WebGL della "n" di Milan usciva rovinato. */
+#city-label {
+  position: absolute; left: 0; top: 0; z-index: 1;
+  pointer-events: none; white-space: nowrap;
+  font: 600 14px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: -.01em;
+  color: #64748b;
+  text-shadow: 0 0 5px var(--panel), 0 0 3px var(--panel), 0 0 1px var(--panel);
+  will-change: transform;
+}
+:root.dark #city-label { color: #cbd5e1; }
+body.navigating #city-label { display: none; }
+
 /* ---------------------------------------------------------------- barra */
 #bar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 20;
