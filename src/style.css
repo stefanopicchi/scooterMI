@@ -338,7 +338,7 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
 .nav-dot .core {
   position: absolute; left: 9px; top: 9px; width: 18px; height: 18px;
   border-radius: 50%; background: var(--route); border: 3px solid #fff;
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--route) 20%, transparent), 0 2px 8px rgba(0, 0, 0, .35);
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--route) 20%, transparent), 0 1px 4px rgba(0, 0, 0, .22);
 }
 .nav-dot.weak .core { opacity: .55; }
 
@@ -427,7 +427,7 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
   border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(0,0,0,.25);
+  box-shadow: none;
 }
 .pin.a::before { background: #16a34a; }
 .pin.b::before { background: #dc2626; }
