@@ -12,7 +12,8 @@
     "prepreview": "node tools/prepare-graph.mjs",
     "icons": "node tools/make-icons.mjs",
     "test:route": "node tools/test-route.mjs",
-    "test:nav": "node tools/test-nav.mjs"
+    "test:nav": "node tools/test-nav.mjs",
+    "test:address": "node tools/test-address.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^5.9.0"

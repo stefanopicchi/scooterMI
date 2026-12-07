@@ -91,6 +91,11 @@ dove il browser lo supporta.
 **Ricerca.** Cerca tra le ~6.900 vie del grafo più una lista di luoghi noti
 (stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
 
+**Indirizzo toccando la mappa.** Un tocco per la partenza o l'arrivo non mostra
+le coordinate: l'app cerca l'indirizzo più vicino (via e civico), lo salva in
+`localStorage` e lo riusa per i tocchi successivi. Se la rete non risponde,
+ripiega sulla via più vicina del grafo.
+
 **Percorsi salvati e link.** Il percorso corrente finisce nell'hash dell'URL
 (`#a=…&b=…&v=…&p=…&e=…`, più `pa=fast|noPave` quando in "Se conviene" hai
 scelto un percorso): il tasto *Condividi* manda quel link, e chi lo apre
@@ -134,6 +139,7 @@ nuovo elenco annuale delle corsie riservate.
 node tools/test-route.mjs                  # distanze e tempi su 5 tragitti
 node tools/test-zones.mjs                  # classi Euro e ZTL
 node tools/test-nav.mjs                    # istruzioni e avanzamento della navigazione
+node tools/test-address.mjs                # etichette via/civico e via più vicina
 node tools/show-route.mjs 45.4641 9.1919 45.4845 9.2045   # sequenza di vie
 node tools/make-icons.mjs                  # rigenera le icone PNG
 ```

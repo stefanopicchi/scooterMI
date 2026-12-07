@@ -6,6 +6,7 @@ import {
   buildGraphIndex, connectableCombos, buildReverse, reachableTo, reachableFrom,
   type Graph, type GraphIndex, type ReverseGraph, type PaveMode, type Vehicle, type RouteResult, type RouteCombo, F_PAVE
 } from './router';
+import { formatAddress, nearestStreetName, type AddressProps } from './address';
 import { loadZones, zonesCrossed, motoAllowed, zoneHours, type Zones, type ZonePoly } from './zones';
 import { EURO_LABEL, euroStatus, areaOpen, isEuroClass, type EuroClass } from './euro';
 import { POIS } from './pois';
@@ -456,6 +457,7 @@ async function runSearch() {
     }
     b.addEventListener('click', () => {
       const pt = { lat: h.lat, lon: h.lon };
+      addressRequest++;
       setPoint(state.arm, pt, h.name);
       map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
       q.value = h.name;
@@ -479,12 +481,10 @@ document.addEventListener('click', (e) => {
 // ------------------------------------------------------------------ punti A/B
 function setPoint(which: 'start' | 'end', pt: Pt, label?: string) {
   state[which] = pt;
-  const name = label || pt.lat.toFixed(4) + ', ' + pt.lon.toFixed(4);
-  if (which === 'start') state.startLabel = name; else state.endLabel = name;
+  setPointLabel(which, label || localStreet(pt) || 'Punto sulla mappa');
 
   const el = $(`#field-${which === 'start' ? 'a' : 'b'}`);
   el.classList.add('filled');
-  (el.querySelector('.txt') as HTMLElement).textContent = name;
 
   const marker = which === 'start' ? markerA : markerB;
   marker.setLngLat([pt.lon, pt.lat]).addTo(map);
@@ -492,6 +492,78 @@ function setPoint(which: 'start' | 'end', pt: Pt, label?: string) {
   // dopo aver scelto la destinazione, guido la scelta della partenza
   if (which === 'end' && !state.start) armField('start');
   updateGo();
+}
+
+function setPointLabel(which: 'start' | 'end', label: string) {
+  if (which === 'start') state.startLabel = label; else state.endLabel = label;
+  const el = $(`#field-${which === 'start' ? 'a' : 'b'}`);
+  (el.querySelector('.txt') as HTMLElement).textContent = label;
+}
+
+function localStreet(pt: Pt) {
+  return state.index ? nearestStreetName(state.index, pt.lat, pt.lon) : null;
+}
+
+// ------------------------------------------------------- indirizzo toccando
+const ADDRESS_CACHE_KEY = 'addressCache';
+const ADDRESS_CACHE_MAX = 250;
+let addressRequest = 0;
+
+function readAddressCache(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADDRESS_CACHE_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw as Record<string, string> : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAddressCache(cache: Record<string, string>) {
+  const keys = Object.keys(cache);
+  for (const k of keys.slice(0, Math.max(0, keys.length - ADDRESS_CACHE_MAX))) delete cache[k];
+  try { localStorage.setItem(ADDRESS_CACHE_KEY, JSON.stringify(cache)); } catch { /* quota piena */ }
+}
+
+/**
+ * Reverse geocoding per il tocco sulla mappa: restituisce "Via Roma 12".
+ * Il risultato viene salvato in localStorage, così i punti già visti non
+ * richiedono una nuova chiamata. Se la rete non risponde si usa la via più
+ * vicina del grafo (localStreet).
+ */
+async function fetchNearestAddress(pt: Pt): Promise<string | null> {
+  const key = pt.lat.toFixed(5) + ',' + pt.lon.toFixed(5);
+  const cache = readAddressCache();
+  if (cache[key]) return cache[key];
+
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/reverse?lat=${pt.lat}&lon=${pt.lon}`,
+      { signal: ctrl.signal, headers: { Accept: 'application/json' } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json() as {
+      features?: Array<{ geometry?: { coordinates?: number[] }; properties?: AddressProps }>;
+    };
+    const f = data.features?.[0];
+    if (!f) return null;
+    const c = f.geometry?.coordinates;
+    if (c && c.length >= 2) {
+      const [lon, lat] = c;
+      // un civico troppo lontano non descrive il punto toccato
+      if (haversine(pt.lat, pt.lon, lat, lon) > 350) return null;
+    }
+    const label = formatAddress(f.properties);
+    if (!label) return null;
+    cache[key] = label;
+    saveAddressCache(cache);
+    return label;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function armField(which: 'start' | 'end') {
@@ -516,7 +588,20 @@ function showHint(msg: string) {
 map.on('click', (e) => {
   if (live.active) return;
   const pt = { lat: e.lngLat.lat, lon: e.lngLat.lng };
-  setPoint(state.arm, pt);
+  const which = state.arm;
+  const fallback = localStreet(pt) || 'Punto sulla mappa';
+  setPoint(which, pt, fallback);
+
+  const token = ++addressRequest;
+  fetchNearestAddress(pt).then((addr) => {
+    if (token !== addressRequest || !addr) return;
+    const cur = state[which];
+    if (!cur || Math.abs(cur.lat - pt.lat) > 1e-9 || Math.abs(cur.lon - pt.lon) > 1e-9) return;
+    // se nel frattempo l'utente ha scelto un altro punto, non sovrascrivere
+    const current = which === 'start' ? state.startLabel : state.endLabel;
+    if (current !== fallback) return;
+    setPointLabel(which, addr);
+  });
 });
 
 function updateGo() {
