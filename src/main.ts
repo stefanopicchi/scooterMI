@@ -147,17 +147,20 @@ const EMPTY = { type: 'FeatureCollection' as const, features: [] as any[] };
 
 function ensureOverlays() {
   if (!map.getSource('areas')) {
+    // Le zone vanno sotto le etichette della mappa: sopra oscurerebbero
+    // nomi come "Milan" o le vie che attraversano il confine di Area C.
+    const firstSymbol = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
     map.addSource('areas', { type: 'geojson', data: EMPTY });
     map.addLayer({
       id: 'areas-fill', type: 'fill', source: 'areas',
       filter: ['in', ['get', 'tipo'], ['literal', ['AREA_B', 'AREA_C']]],
       paint: { 'fill-color': ['match', ['get', 'tipo'], 'AREA_C', '#dc2626', '#ea580c'], 'fill-opacity': 0.07 }
-    });
+    }, firstSymbol);
     map.addLayer({
       id: 'areas-line', type: 'line', source: 'areas',
       filter: ['in', ['get', 'tipo'], ['literal', ['AREA_B', 'AREA_C']]],
       paint: { 'line-color': ['match', ['get', 'tipo'], 'AREA_C', '#dc2626', '#ea580c'], 'line-width': 1.5, 'line-opacity': .45 }
-    });
+    }, firstSymbol);
   }
   if (!map.getSource('route-alt')) {
     map.addSource('route-alt', { type: 'geojson', data: EMPTY });
