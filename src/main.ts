@@ -198,6 +198,22 @@ function ensureOverlays() {
   if (state.lastCoords && state.graph && state.route && map.getSource('route')) {
     drawRoute(state.graph, state.lastCoords, state.route);
   }
+  tuneCityLabel();
+}
+
+/**
+ * Lo stile scuro nasconde l'etichetta della città (Milano) già da zoom 12:
+ * da vicino si vedrebbero solo i quartieri. La riportiamo visibile e leggibile
+ * anche nello stile scuro, con lo stesso nome maiuscolo/minuscolo del chiaro.
+ */
+function tuneCityLabel() {
+  if (state.theme !== 'dark' || !map.getLayer('place_city_large')) return;
+  map.setLayerZoomRange('place_city_large', 0, 24);
+  map.setLayoutProperty('place_city_large', 'text-size', 18);
+  map.setLayoutProperty('place_city_large', 'text-transform', 'none');
+  map.setPaintProperty('place_city_large', 'text-color', '#cbd5e1');
+  map.setPaintProperty('place_city_large', 'text-halo-color', 'rgba(0,0,0,.85)');
+  map.setPaintProperty('place_city_large', 'text-halo-width', 1.2);
 }
 
 map.on('load', ensureOverlays);

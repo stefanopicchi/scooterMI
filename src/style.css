@@ -427,7 +427,7 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
   border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
   border: 2px solid #fff;
-  box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  box-shadow: 0 1px 4px rgba(0,0,0,.25);
 }
 .pin.a::before { background: #16a34a; }
 .pin.b::before { background: #dc2626; }
