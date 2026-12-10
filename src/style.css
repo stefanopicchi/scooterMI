@@ -121,6 +121,7 @@ body.navigating #city-label { display: none; }
   position: absolute; top: 62px; left: 12px; right: 64px; z-index: 19;
   display: flex; align-items: center; gap: 8px;
 }
+#searchbar[hidden] { display: none !important; }
 #q {
   flex: 1; min-width: 0; border: 0; border-radius: 12px; padding: 12px 14px;
   font: inherit; background: var(--panel); color: var(--ink);
