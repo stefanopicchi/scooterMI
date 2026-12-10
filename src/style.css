@@ -182,6 +182,13 @@ body.navigating #city-label { display: none; }
   box-shadow: var(--shadow); cursor: pointer; border: 2px solid transparent;
 }
 .field.armed { border-color: var(--route); }
+.field .myloc-btn {
+  flex: none; width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); font-size: 16px; cursor: pointer;
+  display: grid; place-items: center;
+}
+.field .myloc-btn:active { transform: scale(.95); }
 .field .txt {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 13px;

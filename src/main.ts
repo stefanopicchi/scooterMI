@@ -659,6 +659,12 @@ function armField(which: 'start' | 'end') {
 $('#field-a').addEventListener('click', () => armField('start'));
 $('#field-b').addEventListener('click', () => armField('end'));
 
+// Partenza = posizione attuale (stile Maps)
+$('#btn-myloc-a').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  await useMyLocationAsStart();
+});
+
 let hintTimer = 0;
 function showHint(msg: string) {
   const h = $('#hint');
