@@ -538,7 +538,7 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   if (!any) {
     res.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
   }
-  res.hidden = false;
+  res.classList.add('shown');
 }
 
 inputA.addEventListener('keydown', (e) => {
@@ -664,7 +664,7 @@ function activateFieldSearch(which: 'start' | 'end') {
   input.style.display = 'flex';
   input.value = '';
   input.focus();
-  res.hidden = true;
+  res.classList.remove('shown');
 }
 
 function deactivateFieldSearch() {
@@ -674,24 +674,12 @@ function deactivateFieldSearch() {
   const res = activeField === 'start' ? resA : resB;
   input.style.display = 'none';
   txt.style.display = '';
-  res.hidden = true;
+  res.classList.remove('shown');
   activeField = null;
 }
 
 $('#field-a').addEventListener('click', () => armField('start'));
 $('#field-b').addEventListener('click', () => armField('end'));
-
-// Partenza = posizione attuale (stile Maps)
-$('#btn-myloc-a').addEventListener('click', async (e) => {
-  e.stopPropagation();
-  deactivateFieldSearch();
-  await useMyLocationAsStart();
-});
-$('#btn-myloc-b').addEventListener('click', async (e) => {
-  e.stopPropagation();
-  deactivateFieldSearch();
-  await useMyLocationAsStart('end');
-});
 
 let hintTimer = 0;
 function showHint(msg: string) {
