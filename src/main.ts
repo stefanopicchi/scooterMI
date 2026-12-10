@@ -459,11 +459,12 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   }
 
   if (!state.index) {
-    // serve il grafo: lo scarico in background senza bloccare l'input
-    ensureGraph().catch(() => {});
+    // serve il grafo: lo scarico, poi rilancio la ricerca con lo stesso termine
     const res = which === 'start' ? resA : resB;
-    res.hidden = true;
-    return;
+    res.innerHTML = '<button disabled style="color:var(--muted)">Caricamento…</button>';
+    res.hidden = false;
+    await ensureGraph();
+    return runFieldSearch(which, v);
   }
 
   // cancella eventuali chiamate Photon ancora in volo
