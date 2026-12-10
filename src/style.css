@@ -103,6 +103,8 @@ body.navigating #city-label { display: none; }
   font-size: 16px; cursor: pointer; display: grid; place-items: center;
 }
 
+.hidden { display: none !important; }
+
 /* Bussola: sta in basso a destra sulla mappa (stile Google Maps).
    La freccia indica sempre il nord; il tasto riporta la mappa a nord su. */
 #btn-north {
