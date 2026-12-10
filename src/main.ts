@@ -405,6 +405,38 @@ function norm(s: string) {
 }
 
 let searchTimer = 0;
+let searchAbort: AbortController | null = null;
+
+async function photonAddress(query: string) {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6`,
+      { signal: ctrl.signal, headers: { Accept: 'application/json' } }
+    );
+    if (!res.ok) return [];
+    const data = await res.json() as {
+      features?: Array<{ properties: { name?: string; street?: string; housenumber?: string; city?: string; lat: number; lon: number } }>;
+    };
+    return (data.features || []).map((f) => {
+      const p = f.properties;
+      const street = p.street || p.name || '';
+      const number = (p.housenumber || '').trim();
+      return {
+        label: number ? `${street} ${number}` : street,
+        city: p.city || '',
+        lat: p.lat,
+        lon: p.lon
+      };
+    });
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 q.addEventListener('input', () => {
   clearBtn.hidden = !q.value;
   clearTimeout(searchTimer);
@@ -428,6 +460,9 @@ async function runSearch() {
     return;
   }
 
+  // cancella eventuali chiamate Photon ancora in volo
+  if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+
   const hits = state.index
     .filter((x) => norm(x.name).includes(v))
     .sort((a, b) => {
@@ -438,15 +473,11 @@ async function runSearch() {
       if (!!a.poi !== !!b.poi) return a.poi ? -1 : 1;
       return a.name.length - b.name.length;
     })
-    .slice(0, 8);
-
-  if (!hits.length) {
-    results.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
-    results.hidden = false;
-    return;
-  }
+    .slice(0, 6);
 
   results.innerHTML = '';
+  let any = false;
+
   for (const h of hits) {
     const b = document.createElement('button');
     b.textContent = h.name;
@@ -464,6 +495,38 @@ async function runSearch() {
       results.hidden = true;
     });
     results.appendChild(b);
+    any = true;
+  }
+
+  // se l'input contiene un numero, cerca l'indirizzo preciso (via + civico)
+  if (/\d/.test(v)) {
+    const ctrl = new AbortController();
+    searchAbort = ctrl;
+    const found = await photonAddress(v);
+    if (!ctrl.signal.aborted) {
+      for (const a of found) {
+        const b = document.createElement('button');
+        b.textContent = a.label;
+        const s = document.createElement('small');
+        s.textContent = a.city || 'Milano';
+        b.appendChild(s);
+        b.addEventListener('click', () => {
+          const pt = { lat: a.lat, lon: a.lon };
+          addressRequest++;
+          setPoint(state.arm, pt, a.label);
+          map.flyTo({ center: [a.lon, a.lat], zoom: 16 });
+          q.value = a.label;
+          results.hidden = true;
+        });
+        results.appendChild(b);
+        any = true;
+      }
+    }
+    searchAbort = null;
+  }
+
+  if (!any) {
+    results.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
   }
   results.hidden = false;
 }

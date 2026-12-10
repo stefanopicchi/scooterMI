@@ -89,7 +89,9 @@ riporta sempre la mappa a nord su. Lo schermo resta acceso con il Wake Lock
 dove il browser lo supporta.
 
 **Ricerca.** Cerca tra le ~6.900 vie del grafo più una lista di luoghi noti
-(stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`.
+(stazioni, ospedali, parchi, stadi) scritta a mano in `src/pois.ts`. Se nel
+testo scrivi anche un numero (es. *Via Roma 12*), l'app cerca l'indirizzo
+esatto con via e civico e te lo fa selezionare.
 
 **Indirizzo toccando la mappa.** Un tocco per la partenza o l'arrivo non mostra
 le coordinate: l'app cerca l'indirizzo più vicino (via e civico), lo salva in
