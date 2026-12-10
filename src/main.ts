@@ -489,17 +489,22 @@ async function runSearch() {
       s.textContent = 'luogo';
       b.appendChild(s);
     }
-    b.addEventListener('click', () => {
+    b.addEventListener('click', async () => {
       const pt = { lat: h.lat, lon: h.lon };
       addressRequest++;
-      setPoint(state.arm, pt, h.name);
       map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
       q.value = h.name;
       results.hidden = true;
-      // Stile Maps: dopo aver scelto la destinazione, provo la posizione
-      // corrente come partenza senza chiedere.
-      if (state.arm === 'end' && !state.start) {
-        void useMyLocationAsStart();
+
+      if (state.arm === 'end') {
+        // Stile Maps: se non c'è partenza, usa la posizione corrente.
+        if (!state.start) await useMyLocationAsStart();
+        setPoint('end', pt, h.name);
+        if (state.start && state.end) await compute();
+      } else {
+        setPoint('start', pt, h.name);
+        if (state.start && state.end) await compute();
+        else showHint('Seleziona ora la destinazione (B)');
       }
     });
     results.appendChild(b);
@@ -518,13 +523,22 @@ async function runSearch() {
         const s = document.createElement('small');
         s.textContent = a.city || 'Milano';
         b.appendChild(s);
-        b.addEventListener('click', () => {
+        b.addEventListener('click', async () => {
           const pt = { lat: a.lat, lon: a.lon };
           addressRequest++;
-          setPoint(state.arm, pt, a.label);
           map.flyTo({ center: [a.lon, a.lat], zoom: 16 });
           q.value = a.label;
           results.hidden = true;
+
+          if (state.arm === 'end') {
+            if (!state.start) await useMyLocationAsStart();
+            setPoint('end', pt, a.label);
+            if (state.start && state.end) await compute();
+          } else {
+            setPoint('start', pt, a.label);
+            if (state.start && state.end) await compute();
+            else showHint('Seleziona ora la destinazione (B)');
+          }
         });
         results.appendChild(b);
         any = true;
@@ -560,8 +574,6 @@ function setPoint(which: 'start' | 'end', pt: Pt, label?: string) {
   const marker = which === 'start' ? markerA : markerB;
   marker.setLngLat([pt.lon, pt.lat]).addTo(map);
 
-  // dopo aver scelto la destinazione, guido la scelta della partenza
-  if (which === 'end' && !state.start) armField('start');
   updateGo();
 }
 
@@ -656,18 +668,23 @@ function showHint(msg: string) {
   hintTimer = window.setTimeout(() => { h.hidden = true; }, 3200);
 }
 
-map.on('click', (e) => {
+map.on('click', async (e) => {
   if (live.active) return;
   const pt = { lat: e.lngLat.lat, lon: e.lngLat.lng };
   const which = state.arm;
   const fallback = localStreet(pt) || 'Punto sulla mappa';
-  setPoint(which, pt, fallback);
 
-  // Stile Maps: dopo aver scelto la destinazione, provo la posizione
-  // corrente come partenza senza chiedere. Se fallisce, l'utente tocca di nuovo.
+  // Stile Maps: dopo aver scelto la destinazione, usa la posizione
+  // corrente come partenza senza chiedere.
   if (which === 'end' && !state.start) {
-    void useMyLocationAsStart();
+    await useMyLocationAsStart();
+    setPoint('end', pt, fallback);
+    if (state.start && state.end) await compute();
+    return;
   }
+
+  setPoint(which, pt, fallback);
+  if (state.start && state.end) await compute();
 
   const token = ++addressRequest;
   fetchNearestAddress(pt).then((addr) => {

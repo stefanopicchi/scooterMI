@@ -171,9 +171,9 @@ body.navigating #city-label { display: none; }
 }
 #install-close { width: 30px; height: 30px; box-shadow: none; background: transparent; flex: none; }
 
-/* ---------------------------------------------------------------- dock */
+/* ---------------------------------------------------------------- dock (barra percorso in alto, stile Maps) */
 #dock {
-  position: absolute; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: 20;
+  position: absolute; left: 12px; right: 12px; top: 70px; z-index: 20;
   display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
 }
 .field {
@@ -334,7 +334,6 @@ body.navigating #city-label { display: none; }
 #nav-recenter { background: var(--route); color: #fff; }
 #nav-stop { background: var(--danger); color: #fff; }
 
-body.navigating #dock,
 body.navigating #summary,
 body.navigating #searchbar,
 body.navigating #install { display: none; }
@@ -451,7 +450,7 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
   #searchbar { left: 18px; right: auto; width: 380px; top: 70px; }
   #btn-north { top: 70px; right: 18px; }
   #install { left: 18px; right: auto; width: 420px; top: 122px; }
-  #dock { left: 18px; right: auto; width: 520px; }
+  #dock { left: 18px; right: 18px; top: 70px; }
   #summary { left: 18px; right: auto; width: 420px; bottom: 96px; }
   #nav { left: 18px; right: auto; width: 420px; bottom: 18px; }
 }

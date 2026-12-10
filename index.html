@@ -40,6 +40,19 @@
     </div>
   </header>
 
+  <!-- Barra inizio/fine percorso in alto (stile Maps). -->
+  <div id="dock">
+    <div class="field" id="field-a" data-arm="start">
+      <span class="badge a">A</span>
+      <span class="txt">Partenza · Tocca la mappa</span>
+    </div>
+    <div class="field" id="field-b" data-arm="end">
+      <span class="badge b">B</span>
+      <span class="txt">Destinazione · Tocca la mappa</span>
+    </div>
+    <button id="btn-go" disabled>Calcola</button>
+  </div>
+
   <div id="searchbar">
     <input id="q" type="search" placeholder="Cerca una via, una piazza…" autocomplete="off" spellcheck="false" />
     <button id="btn-clear" class="icon" hidden aria-label="Cancella">×</button>
@@ -61,18 +74,6 @@
     <button id="install-go" type="button">Installa</button>
     <button id="install-close" class="icon" type="button" aria-label="Chiudi">×</button>
   </div>
-
-  <footer id="dock">
-    <div class="field" id="field-a" data-arm="start">
-      <span class="badge a">A</span>
-      <span class="txt">Tocca la mappa</span>
-    </div>
-    <div class="field" id="field-b" data-arm="end">
-      <span class="badge b">B</span>
-      <span class="txt">Tocca la mappa</span>
-    </div>
-    <button id="btn-go" disabled>Calcola</button>
-  </footer>
 
   <section id="summary" hidden>
     <div class="sum-head">
