@@ -655,7 +655,7 @@ function armField(which: 'start' | 'end') {
   $('#field-b').classList.toggle('armed', which === 'end');
   // Attiva la barra di ricerca per cercare una via o un indirizzo
   const sb = $('#searchbar');
-  sb.classList.remove('hidden');
+  sb.style.display = '';
   const q = $('#q') as HTMLInputElement;
   q.value = '';
   q.focus();
@@ -914,7 +914,7 @@ function setRoute(r: RouteResult, fit = false) {
   renderSummary();
   syncHash();
   // Nascondo la barra di ricerca: ora c'è il riepilogo del percorso
-  $('#searchbar').classList.add('hidden');
+  $('#searchbar').style.display = 'none';
 
   if (fit) fitRoute(coords);
 }
