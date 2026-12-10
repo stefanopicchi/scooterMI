@@ -398,10 +398,11 @@ async function ensureZones() {
   return state.zones;
 }
 
-// ------------------------------------------------------------------ ricerca
-const q = $('#q') as HTMLInputElement;
-const results = $('#results');
-const clearBtn = $('#btn-clear') as HTMLButtonElement;
+// ------------------------------------------------------------------ ricerca integrata nei field A/B
+const inputA = $('#input-a') as HTMLInputElement;
+const inputB = $('#input-b') as HTMLInputElement;
+const resA = $('#res-a');
+const resB = $('#res-b');
 
 function norm(s: string) {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -409,6 +410,7 @@ function norm(s: string) {
 
 let searchTimer = 0;
 let searchAbort: AbortController | null = null;
+let activeField: 'start' | 'end' | null = null;
 
 async function photonAddress(query: string) {
   const ctrl = new AbortController();
@@ -440,26 +442,27 @@ async function photonAddress(query: string) {
   }
 }
 
-q.addEventListener('input', () => {
-  clearBtn.hidden = !q.value;
+inputA.addEventListener('input', () => {
   clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(runSearch, 120);
+  searchTimer = window.setTimeout(() => runFieldSearch('start', norm(inputA.value.trim())), 120);
 });
-clearBtn.addEventListener('click', () => {
-  q.value = '';
-  clearBtn.hidden = true;
-  results.hidden = true;
-  q.focus();
+inputB.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => runFieldSearch('end', norm(inputB.value.trim())), 120);
 });
 
-async function runSearch() {
-  const v = norm(q.value.trim());
-  if (v.length < 2) { results.hidden = true; return; }
+async function runFieldSearch(which: 'start' | 'end', v: string) {
+  if (v.length < 2) {
+    const res = which === 'start' ? resA : resB;
+    res.hidden = true;
+    return;
+  }
 
   if (!state.index) {
     // serve il grafo: lo scarico in background senza bloccare l'input
     ensureGraph().catch(() => {});
-    results.hidden = true;
+    const res = which === 'start' ? resA : resB;
+    res.hidden = true;
     return;
   }
 
@@ -478,7 +481,8 @@ async function runSearch() {
     })
     .slice(0, 6);
 
-  results.innerHTML = '';
+  const res = which === 'start' ? resA : resB;
+  res.innerHTML = '';
   let any = false;
 
   for (const h of hits) {
@@ -493,21 +497,12 @@ async function runSearch() {
       const pt = { lat: h.lat, lon: h.lon };
       addressRequest++;
       map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
-      q.value = h.name;
-      results.hidden = true;
-
-      if (state.arm === 'end') {
-        // Stile Maps: se non c'è partenza, usa la posizione corrente.
-        if (!state.start) await useMyLocationAsStart();
-        setPoint('end', pt, h.name);
-        if (state.start && state.end) await compute();
-      } else {
-        setPoint('start', pt, h.name);
-        if (state.start && state.end) await compute();
-        else showHint('Seleziona ora la destinazione (B)');
-      }
+      deactivateFieldSearch();
+      setPoint(which, pt, h.name);
+      if (state.start && state.end) await compute();
+      else showHint('Seleziona ora l\'altro punto');
     });
-    results.appendChild(b);
+    res.appendChild(b);
     any = true;
   }
 
@@ -527,20 +522,12 @@ async function runSearch() {
           const pt = { lat: a.lat, lon: a.lon };
           addressRequest++;
           map.flyTo({ center: [a.lon, a.lat], zoom: 16 });
-          q.value = a.label;
-          results.hidden = true;
-
-          if (state.arm === 'end') {
-            if (!state.start) await useMyLocationAsStart();
-            setPoint('end', pt, a.label);
-            if (state.start && state.end) await compute();
-          } else {
-            setPoint('start', pt, a.label);
-            if (state.start && state.end) await compute();
-            else showHint('Seleziona ora la destinazione (B)');
-          }
+          deactivateFieldSearch();
+          setPoint(which, pt, a.label);
+          if (state.start && state.end) await compute();
+          else showHint('Seleziona ora l\'altro punto');
         });
-        results.appendChild(b);
+        res.appendChild(b);
         any = true;
       }
     }
@@ -548,19 +535,28 @@ async function runSearch() {
   }
 
   if (!any) {
-    results.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
+    res.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
   }
-  results.hidden = false;
+  res.hidden = false;
 }
 
-q.addEventListener('keydown', (e) => {
+inputA.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  const first = results.querySelector('button') as HTMLButtonElement | null;
+  const first = resA.querySelector('button') as HTMLButtonElement | null;
+  if (first && !first.disabled) first.click();
+});
+inputB.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const first = resB.querySelector('button') as HTMLButtonElement | null;
   if (first && !first.disabled) first.click();
 });
 
+// Chiudi la ricerca integrata se si clicca fuori dai field
 document.addEventListener('click', (e) => {
-  if (!(e.target as HTMLElement).closest('#searchbar')) results.hidden = true;
+  if (!activeField) return;
+  const target = e.target as HTMLElement;
+  const field = $('#field-' + (activeField === 'start' ? 'a' : 'b'));
+  if (!field.contains(target)) deactivateFieldSearch();
 });
 
 // ------------------------------------------------------------------ punti A/B
@@ -653,14 +649,32 @@ function armField(which: 'start' | 'end') {
   state.arm = which;
   $('#field-a').classList.toggle('armed', which === 'start');
   $('#field-b').classList.toggle('armed', which === 'end');
-  // Attiva la barra di ricerca per cercare una via o un indirizzo
-  const sb = $('#searchbar');
-  sb.style.display = '';
-  const q = $('#q') as HTMLInputElement;
-  q.value = '';
-  q.focus();
-  results.hidden = true;
+  // Attiva la ricerca direttamente dentro il riquadro cliccato
+  activateFieldSearch(which);
   showHint(which === 'start' ? 'Cerca la partenza o tocca la mappa (A)' : 'Cerca la destinazione o tocca la mappa (B)');
+}
+
+function activateFieldSearch(which: 'start' | 'end') {
+  activeField = which;
+  const input = which === 'start' ? inputA : inputB;
+  const txt = which === 'start' ? $('#txt-a') : $('#txt-b');
+  const res = which === 'start' ? resA : resB;
+  txt.style.display = 'none';
+  input.style.display = '';
+  input.value = '';
+  input.focus();
+  res.hidden = true;
+}
+
+function deactivateFieldSearch() {
+  if (!activeField) return;
+  const input = activeField === 'start' ? inputA : inputB;
+  const txt = activeField === 'start' ? $('#txt-a') : $('#txt-b');
+  const res = activeField === 'start' ? resA : resB;
+  input.style.display = 'none';
+  txt.style.display = '';
+  res.hidden = true;
+  activeField = null;
 }
 
 $('#field-a').addEventListener('click', () => armField('start'));
@@ -669,7 +683,13 @@ $('#field-b').addEventListener('click', () => armField('end'));
 // Partenza = posizione attuale (stile Maps)
 $('#btn-myloc-a').addEventListener('click', async (e) => {
   e.stopPropagation();
+  deactivateFieldSearch();
   await useMyLocationAsStart();
+});
+$('#btn-myloc-b').addEventListener('click', async (e) => {
+  e.stopPropagation();
+  deactivateFieldSearch();
+  await useMyLocationAsStart('end');
 });
 
 let hintTimer = 0;
@@ -683,6 +703,7 @@ function showHint(msg: string) {
 
 map.on('click', async (e) => {
   if (live.active) return;
+  deactivateFieldSearch();
   const pt = { lat: e.lngLat.lat, lon: e.lngLat.lng };
   const which = state.arm;
   const fallback = localStreet(pt) || 'Punto sulla mappa';
@@ -729,22 +750,19 @@ function getMyLocation(): Promise<Pt> {
 }
 
 /** Usa la posizione corrente come partenza (se disponibile) e calcola il percorso. */
-async function useMyLocationAsStart() {
+async function useMyLocationAsStart(which: 'start' | 'end' = 'start') {
   if (state.locating) return;
   state.locating = true;
-  const armBtn = $('#field-b');
+  const armBtn = $('#field-' + (which === 'start' ? 'a' : 'b'));
   armBtn.classList.add('armed');
   try {
     const pt = await getMyLocation();
     state.myLoc = pt;
-    // Se non c'è ancora una partenza, uso la posizione corrente.
-    if (!state.start) {
-      setPoint('start', pt, 'Dove sono');
-    }
-    // Se c'è già la destinazione, calcolo il percorso.
-    if (state.end) await compute();
+    setPoint(which, pt, 'Dove sono');
+    if (state.start && state.end) await compute();
+    else showHint('Seleziona ora l\'altro punto');
   } catch {
-    showHint('Impossibile ottenere la posizione; tocca la mappa per la partenza.');
+    showHint('Impossibile ottenere la posizione; tocca la mappa.');
   } finally {
     state.locating = false;
     armBtn.classList.remove('armed');

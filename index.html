@@ -40,25 +40,26 @@
     </div>
   </header>
 
-  <!-- Barra inizio/fine percorso in alto (stile Maps). -->
+  <!-- Barra inizio/fine percorso in alto (stile Maps). La ricerca si apre
+       direttamente dentro ciascun riquadro, senza una barra separata. -->
   <div id="dock">
     <div class="field" id="field-a" data-arm="start">
       <span class="badge a">A</span>
-      <span class="txt">Partenza · Tocca la mappa</span>
+      <span class="txt" id="txt-a">Partenza · Tocca la mappa</span>
+      <input id="input-a" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      <div id="res-a" class="field-results" hidden></div>
       <button id="btn-myloc-a" type="button" class="myloc-btn" aria-label="Usa la tua posizione attuale come partenza">📍</button>
     </div>
     <div class="field" id="field-b" data-arm="end">
       <span class="badge b">B</span>
-      <span class="txt">Destinazione · Tocca la mappa</span>
+      <span class="txt" id="txt-b">Destinazione · Tocca la mappa</span>
+      <input id="input-b" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      <div id="res-b" class="field-results" hidden></div>
+      <button id="btn-myloc-b" type="button" class="myloc-btn" aria-label="Usa la tua posizione attuale come destinazione">📍</button>
     </div>
     <button id="btn-go" disabled>Calcola</button>
   </div>
 
-  <div id="searchbar" style="display: none">
-    <input id="q" type="search" placeholder="Cerca una via, una piazza…" autocomplete="off" spellcheck="false" />
-    <button id="btn-clear" class="icon" hidden aria-label="Cancella">×</button>
-    <div id="results" hidden></div>
-  </div>
 
   <button id="btn-north" class="icon" type="button" aria-label="Raddrizza la mappa" title="Raddrizza la mappa">
     <span id="north-arrow" aria-hidden="true">↑</span>
