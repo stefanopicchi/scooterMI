@@ -653,7 +653,14 @@ function armField(which: 'start' | 'end') {
   state.arm = which;
   $('#field-a').classList.toggle('armed', which === 'start');
   $('#field-b').classList.toggle('armed', which === 'end');
-  showHint(which === 'start' ? 'Tocca la mappa per la partenza (A)' : 'Tocca la mappa per la destinazione (B)');
+  // Attiva la barra di ricerca per cercare una via o un indirizzo
+  const sb = $('#searchbar');
+  sb.hidden = false;
+  const q = $('#q') as HTMLInputElement;
+  q.value = '';
+  q.focus();
+  results.hidden = true;
+  showHint(which === 'start' ? 'Cerca la partenza o tocca la mappa (A)' : 'Cerca la destinazione o tocca la mappa (B)');
 }
 
 $('#field-a').addEventListener('click', () => armField('start'));
@@ -906,6 +913,8 @@ function setRoute(r: RouteResult, fit = false) {
   drawRoute(g, coords, r);
   renderSummary();
   syncHash();
+  // Nascondo la barra di ricerca: ora c'è il riepilogo del percorso
+  $('#searchbar').hidden = true;
 
   if (fit) fitRoute(coords);
 }
