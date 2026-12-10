@@ -42,6 +42,9 @@ const state = {
   startLabel: '',
   endLabel: '',
   arm: 'end' as 'start' | 'end',
+  /** Posizione GPS corrente, usata come partenza "dove sono" (stile Maps). */
+  myLoc: null as Pt | null,
+  locating: false,
   graph: null as Graph | null,
   graphPromise: null as Promise<Graph> | null,
   /** Componenti del grafo, calcolate solo se serve il ripiego sul punto più vicino. */
@@ -493,6 +496,12 @@ async function runSearch() {
       map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
       q.value = h.name;
       results.hidden = true;
+      // Stile Maps: dopo aver scelto la destinazione, se non c'è la partenza
+      // propongo la posizione corrente.
+      if (state.arm === 'end' && !state.start) {
+        const ok = confirm('Usa la tua posizione attuale come partenza?');
+        if (ok) { void useMyLocationAsStart(); } else { armField('start'); }
+      }
     });
     results.appendChild(b);
     any = true;
@@ -655,6 +664,13 @@ map.on('click', (e) => {
   const fallback = localStreet(pt) || 'Punto sulla mappa';
   setPoint(which, pt, fallback);
 
+  // Stile Maps: dopo aver scelto la destinazione, se non c'è la partenza
+  // propongo la posizione corrente.
+  if (which === 'end' && !state.start) {
+    const ok = confirm('Usa la tua posizione attuale come partenza?');
+    if (ok) { useMyLocationAsStart(); } else { armField('start'); }
+  }
+
   const token = ++addressRequest;
   fetchNearestAddress(pt).then((addr) => {
     if (token !== addressRequest || !addr) return;
@@ -670,6 +686,41 @@ map.on('click', (e) => {
 function updateGo() {
   const btn = $('#btn-go') as HTMLButtonElement;
   btn.disabled = !(state.start && state.end);
+}
+
+/** Ottiene la posizione GPS corrente (stile Maps: "dove sono"). */
+function getMyLocation(): Promise<Pt> {
+  return new Promise((resolve, reject) => {
+    if (!('geolocation' in navigator)) { reject(new Error('GPS non disponibile')); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+      (err) => reject(err),
+      { enableHighAccuracy: true, maximumAge: 60000, timeout: 15000 }
+    );
+  });
+}
+
+/** Usa la posizione corrente come partenza (se disponibile) e calcola il percorso. */
+async function useMyLocationAsStart() {
+  if (state.locating) return;
+  state.locating = true;
+  const armBtn = $('#field-b');
+  armBtn.classList.add('armed');
+  try {
+    const pt = await getMyLocation();
+    state.myLoc = pt;
+    // Se non c'è ancora una partenza, uso la posizione corrente.
+    if (!state.start) {
+      setPoint('start', pt, 'Dove sono');
+    }
+    // Se c'è già la destinazione, calcolo il percorso.
+    if (state.end) await compute();
+  } catch {
+    showHint('Impossibile ottenere la posizione; tocca la mappa per la partenza.');
+  } finally {
+    state.locating = false;
+    armBtn.classList.remove('armed');
+  }
 }
 
 // ------------------------------------------------------------------ percorso
@@ -907,6 +958,17 @@ async function startNavigation() {
   const coords = state.lastCoords;
   if (live.active || !g || !r || !coords) return;
 
+  // Stile Maps: parto dalla posizione GPS corrente, non dal punto toccato.
+  let myLoc: Pt | null = state.myLoc ?? state.start ?? null;
+  try {
+    const pos = await getMyLocation();
+    myLoc = pos;
+    state.myLoc = pos;
+  } catch {
+    // Se non c'è GPS, uso la partenza impostata (o il primo punto del percorso).
+  }
+  if (!myLoc) myLoc = { lat: coords[0][1], lon: coords[0][0] };
+
   live.active = true;
   live.follow = true;
   live.route = buildNavRoute(g, r);
@@ -932,16 +994,17 @@ async function startNavigation() {
   navRecenter.hidden = true;
 
   live.marker = new maplibregl.Marker({ element: navDotEl(), anchor: 'center' })
-    .setLngLat(coords[0])
+    .setLngLat([myLoc.lon, myLoc.lat])
     .addTo(map);
   (map.getSource('route-alt') as any)?.setData(EMPTY);
 
+  // Zoom sulla posizione attuale, non solo sul punto del percorso.
   map.easeTo({
-    center: coords[0],
-    zoom: Math.max(map.getZoom(), 15),
+    center: [myLoc.lon, myLoc.lat],
+    zoom: Math.max(map.getZoom(), 16),
     bearing: 0,
     pitch: 0,
-    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700
+    duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600
   });
 
   if (!('geolocation' in navigator)) {
@@ -1130,7 +1193,14 @@ function onFix(pos: GeolocationPosition) {
   }
 
   if (live.follow) {
-    map.easeTo({ center: [lon, lat], duration: 500, essential: true });
+    // Zoom fisso e mappa ruotata nella direzione di marcia (stile Maps).
+    map.easeTo({
+      center: [lon, lat],
+      zoom: 16,
+      bearing: (360 - live.heading) % 360,
+      duration: 300,
+      essential: true
+    });
   }
 
   live.last = { lat, lon, t: now };
@@ -1148,7 +1218,8 @@ navRecenter.addEventListener('click', () => {
   if (live.last) {
     map.easeTo({
       center: [live.last.lon, live.last.lat],
-      zoom: Math.max(map.getZoom(), 16),
+      zoom: 16,
+      bearing: (360 - live.heading) % 360,
       duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500
     });
   }
