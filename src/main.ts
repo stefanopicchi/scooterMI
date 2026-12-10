@@ -496,11 +496,10 @@ async function runSearch() {
       map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
       q.value = h.name;
       results.hidden = true;
-      // Stile Maps: dopo aver scelto la destinazione, se non c'è la partenza
-      // propongo la posizione corrente.
+      // Stile Maps: dopo aver scelto la destinazione, provo la posizione
+      // corrente come partenza senza chiedere.
       if (state.arm === 'end' && !state.start) {
-        const ok = confirm('Usa la tua posizione attuale come partenza?');
-        if (ok) { void useMyLocationAsStart(); } else { armField('start'); }
+        void useMyLocationAsStart();
       }
     });
     results.appendChild(b);
@@ -664,11 +663,10 @@ map.on('click', (e) => {
   const fallback = localStreet(pt) || 'Punto sulla mappa';
   setPoint(which, pt, fallback);
 
-  // Stile Maps: dopo aver scelto la destinazione, se non c'è la partenza
-  // propongo la posizione corrente.
+  // Stile Maps: dopo aver scelto la destinazione, provo la posizione
+  // corrente come partenza senza chiedere. Se fallisce, l'utente tocca di nuovo.
   if (which === 'end' && !state.start) {
-    const ok = confirm('Usa la tua posizione attuale come partenza?');
-    if (ok) { useMyLocationAsStart(); } else { armField('start'); }
+    void useMyLocationAsStart();
   }
 
   const token = ++addressRequest;
