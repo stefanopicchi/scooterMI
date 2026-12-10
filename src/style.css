@@ -179,6 +179,7 @@ body.navigating #city-label { display: none; }
   display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
 }
 .field {
+  position: relative;
   display: flex; align-items: center; gap: 8px; min-width: 0;
   background: var(--panel); border-radius: 12px; padding: 10px 12px;
   box-shadow: var(--shadow); cursor: pointer; border: 2px solid transparent;
