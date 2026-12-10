@@ -103,10 +103,10 @@ body.navigating #city-label { display: none; }
   font-size: 16px; cursor: pointer; display: grid; place-items: center;
 }
 
-/* Bussola: sta in alto a destra, accanto alla ricerca. La freccia indica
-   sempre il nord; il tasto riporta la mappa a nord su e senza inclinazione. */
+/* Bussola: sta in basso a destra sulla mappa (stile Google Maps).
+   La freccia indica sempre il nord; il tasto riporta la mappa a nord su. */
 #btn-north {
-  position: absolute; top: 62px; right: 12px; z-index: 19;
+  position: absolute; bottom: 90px; right: 12px; z-index: 19;
   width: 44px; height: 44px; border-radius: 12px;
   color: var(--muted);
 }
@@ -455,7 +455,7 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
 @media (min-width: 720px) {
   #bar { padding: 14px 18px; }
   #searchbar { left: 18px; right: auto; width: 380px; top: 70px; }
-  #btn-north { top: 70px; right: 18px; }
+  #btn-north { bottom: 90px; right: 18px; }
   #install { left: 18px; right: auto; width: 420px; top: 122px; }
   #dock { left: 18px; right: 18px; top: 70px; }
   #summary { left: 18px; right: auto; width: 420px; bottom: 96px; }
