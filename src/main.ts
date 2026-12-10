@@ -660,7 +660,7 @@ function activateFieldSearch(which: 'start' | 'end') {
   const txt = which === 'start' ? $('#txt-a') : $('#txt-b');
   const res = which === 'start' ? resA : resB;
   txt.style.display = 'none';
-  input.style.display = '';
+  input.style.display = 'flex';
   input.value = '';
   input.focus();
   res.hidden = true;
