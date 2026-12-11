@@ -45,14 +45,26 @@
   <div id="dock">
     <div class="field" id="field-a" data-arm="start">
       <span class="field-label">Partenza</span>
-      <span class="txt" id="txt-a">Tocca la mappa</span>
-      <input id="input-a" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      <div class="field-main">
+        <span class="txt" id="txt-a">Tocca la mappa</span>
+        <input id="input-a" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="field-actions">
+        <button id="fav-a" class="field-btn fav" type="button" aria-label="Salva la partenza nei preferiti" title="Salva nei preferiti">☆</button>
+        <button id="clear-a" class="field-btn clear" type="button" aria-label="Rimuovi la partenza" title="Rimuovi">×</button>
+      </div>
       <div id="res-a" class="field-results"></div>
     </div>
     <div class="field" id="field-b" data-arm="end">
       <span class="field-label">Arrivo</span>
-      <span class="txt" id="txt-b">Tocca la mappa</span>
-      <input id="input-b" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      <div class="field-main">
+        <span class="txt" id="txt-b">Tocca la mappa</span>
+        <input id="input-b" type="search" class="search-input" placeholder="Cerca indirizzo…" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="field-actions">
+        <button id="fav-b" class="field-btn fav" type="button" aria-label="Salva l'arrivo nei preferiti" title="Salva nei preferiti">☆</button>
+        <button id="clear-b" class="field-btn clear" type="button" aria-label="Rimuovi l'arrivo" title="Rimuovi">×</button>
+      </div>
       <div id="res-b" class="field-results"></div>
     </div>
     <button id="btn-go" disabled>Calcola</button>

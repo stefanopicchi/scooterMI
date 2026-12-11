@@ -403,6 +403,10 @@ const inputA = $('#input-a') as HTMLInputElement;
 const inputB = $('#input-b') as HTMLInputElement;
 const resA = $('#res-a');
 const resB = $('#res-b');
+const favA = $('#fav-a') as HTMLButtonElement;
+const favB = $('#fav-b') as HTMLButtonElement;
+const clearA = $('#clear-a') as HTMLButtonElement;
+const clearB = $('#clear-b') as HTMLButtonElement;
 
 function norm(s: string) {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -439,6 +443,139 @@ async function photonAddress(query: string, signal?: AbortSignal) {
   }
 }
 
+/** Tipo salvato nei preferiti (un luogo, non un percorso). */
+type FavPlace = { id: string; name: string; lat: number; lon: number };
+const FAV_KEY = 'favPlaces';
+
+function readFavs(): FavPlace[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x) => x && typeof x.name === 'string' && isFinite(x.lat) && isFinite(x.lon)) as FavPlace[];
+  } catch {
+    return [];
+  }
+}
+
+function writeFavs(list: FavPlace[]) {
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(list.slice(0, 60))); } catch { /* quota piena */ }
+}
+
+function samePlace(a: Pt, f: FavPlace) {
+  return haversine(a.lat, a.lon, f.lat, f.lon) < 20;
+}
+
+function isFav(pt: Pt) {
+  return readFavs().some((f) => samePlace(pt, f));
+}
+
+/** Nome leggibile per il preferito, senza "±120 m" e senza etichette generiche. */
+function favoriteName(which: 'start' | 'end') {
+  const raw = (which === 'start' ? state.startLabel : state.endLabel).trim();
+  const clean = raw.replace(/\s*\(±\d+\s*m\)$/i, '').trim();
+  if (clean && !/^posizione attuale$/i.test(clean) && clean !== 'Punto sulla mappa') return clean;
+  const pt = state[which];
+  return (pt && localStreet(pt)) || 'Posizione attuale';
+}
+
+function syncFavButtons() {
+  const pairs: Array<['start' | 'end', HTMLButtonElement, HTMLButtonElement, HTMLElement]> = [
+    ['start', favA, clearA, $('#field-a')],
+    ['end', favB, clearB, $('#field-b')]
+  ];
+  for (const [which, star, clear, field] of pairs) {
+    const pt = state[which];
+    const on = !!pt && isFav(pt);
+    field.classList.toggle('has-point', !!pt);
+    star.classList.toggle('on', on);
+    star.textContent = on ? '★' : '☆';
+    star.disabled = !pt;
+    clear.disabled = !pt;
+  }
+}
+
+/** Aggiunge o toglie il punto del field dai preferiti. */
+function toggleFav(which: 'start' | 'end') {
+  const pt = state[which];
+  if (!pt) return;
+  const list = readFavs();
+  const i = list.findIndex((f) => samePlace(pt, f));
+  if (i >= 0) {
+    list.splice(i, 1);
+    writeFavs(list);
+    showHint('Rimosso dai preferiti');
+  } else {
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    list.unshift({ id, name: favoriteName(which), lat: pt.lat, lon: pt.lon });
+    writeFavs(list);
+    showHint('Aggiunto ai preferiti');
+  }
+  syncFavButtons();
+  if (activeField) showPopular(activeField);
+}
+
+function addGroup(res: HTMLElement, text: string) {
+  const g = document.createElement('div');
+  g.className = 'res-group';
+  g.textContent = text;
+  res.appendChild(g);
+}
+
+/** Sezione "Preferiti" in cima al menù di Partenza e Arrivo. */
+function addFavoritesSection(res: HTMLElement, which: 'start' | 'end') {
+  addGroup(res, 'Preferiti');
+  const list = readFavs();
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'res-empty';
+    empty.textContent = 'Nessun preferito: tocca ☆ accanto al campo per salvare un luogo.';
+    res.appendChild(empty);
+    return;
+  }
+  for (const f of list) {
+    const row = document.createElement('div');
+    row.className = 'res-fav';
+
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'res-fav-main';
+    main.textContent = f.name;
+    const s = document.createElement('small');
+    s.textContent = 'preferito';
+    main.appendChild(s);
+    main.addEventListener('click', async () => {
+      await pickFieldPoint(which, f.name, f.lat, f.lon, 16);
+    });
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'res-fav-del';
+    del.setAttribute('aria-label', 'Rimuovi dai preferiti');
+    del.title = 'Rimuovi dai preferiti';
+    del.textContent = '×';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      writeFavs(readFavs().filter((x) => x.id !== f.id));
+      syncFavButtons();
+      if (activeField === which) showPopular(which);
+      showHint('Preferito rimosso');
+    });
+
+    row.append(main, del);
+    res.appendChild(row);
+  }
+}
+
+/** Sceglie un punto dal menù: chiude la ricerca, imposta A/B e calcola. */
+async function pickFieldPoint(which: 'start' | 'end', label: string, lat: number, lon: number, zoom = 16) {
+  addressRequest++;
+  map.flyTo({ center: [lon, lat], zoom });
+  deactivateFieldSearch();
+  setPoint(which, { lat, lon }, label);
+  if (state.start && state.end) await compute();
+  else showHint('Seleziona ora l\'altro punto');
+}
+
 /** Aggiunge una voce ai suggerimenti del field A/B. */
 function addFieldResult(
   res: HTMLElement,
@@ -453,12 +590,7 @@ function addFieldResult(
     b.appendChild(s);
   }
   b.addEventListener('click', async () => {
-    addressRequest++;
-    map.flyTo({ center: [r.lon, r.lat], zoom: r.zoom ?? 16 });
-    deactivateFieldSearch();
-    setPoint(which, { lat: r.lat, lon: r.lon }, r.label);
-    if (state.start && state.end) await compute();
-    else showHint('Seleziona ora l\'altro punto');
+    await pickFieldPoint(which, r.label, r.lat, r.lon, r.zoom);
   });
   res.appendChild(b);
 }
@@ -478,7 +610,7 @@ function addMyLocationResult(res: HTMLElement, which: 'start' | 'end') {
   res.appendChild(b);
 }
 
-/** Suggerimenti immediati all'apertura del campo: i luoghi più cercati. */
+/** Suggerimenti immediati all'apertura del campo: preferiti e luoghi più cercati. */
 const POPULAR_POIS = ['Duomo', 'Stazione Centrale', 'Castello Sforzesco', 'Navigli', 'Porta Nuova', 'San Siro'];
 
 function showPopular(which: 'start' | 'end') {
@@ -486,6 +618,8 @@ function showPopular(which: 'start' | 'end') {
   const res = which === 'start' ? resA : resB;
   res.innerHTML = '';
   if (which === 'start') addMyLocationResult(res, which);
+  addFavoritesSection(res, which);
+  addGroup(res, 'Luoghi');
   for (const name of POPULAR_POIS) {
     const p = POIS.find((x) => x.name === name);
     if (p) addFieldResult(res, which, { label: p.name, sub: 'luogo', lat: p.lat, lon: p.lon, zoom: 15 });
@@ -555,8 +689,9 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   // la posizione attuale resta sempre la prima voce della partenza
   if (which === 'start') {
     addMyLocationResult(res, which);
-    any = true;
   }
+  addFavoritesSection(res, which);
+  addGroup(res, 'Risultati');
 
   for (const h of hits) {
     if (seenLabels.has(h.name)) continue;
@@ -600,7 +735,10 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   }
 
   if (!any) {
-    res.innerHTML = '<button disabled style="color:var(--muted)">Nessun risultato</button>';
+    const none = document.createElement('div');
+    none.className = 'res-empty';
+    none.textContent = 'Nessun risultato: prova con via e numero civico.';
+    res.appendChild(none);
   }
   res.classList.add('shown');
 }
@@ -635,7 +773,29 @@ function setPoint(which: 'start' | 'end', pt: Pt, label?: string) {
   const marker = which === 'start' ? markerA : markerB;
   marker.setLngLat([pt.lon, pt.lat]).addTo(map);
 
+  syncFavButtons();
   updateGo();
+}
+
+/** Svuota un campo (errore di inserimento) e invalida il percorso mostrato. */
+function clearPoint(which: 'start' | 'end') {
+  state[which] = null;
+  if (which === 'start') state.startLabel = ''; else state.endLabel = '';
+
+  const field = $(`#field-${which === 'start' ? 'a' : 'b'}`);
+  field.classList.remove('filled', 'has-point');
+  (field.querySelector('.txt') as HTMLElement).textContent = 'Tocca la mappa';
+
+  (which === 'start' ? markerA : markerB).remove();
+  clearRoute();
+  setArm(which);
+  syncFavButtons();
+  updateGo();
+  showHint(which === 'start' ? 'Partenza rimossa' : 'Arrivo rimosso');
+
+  // come su Maps, il campo svuotato resta pronto per un nuovo indirizzo
+  if (activeField === which) showPopular(which);
+  else activateFieldSearch(which);
 }
 
 function setPointLabel(which: 'start' | 'end', label: string) {
@@ -727,6 +887,7 @@ function activateFieldSearch(which: 'start' | 'end') {
   const txt = which === 'start' ? $('#txt-a') : $('#txt-b');
   if (activeField !== which) input.value = '';
   activeField = which;
+  $('#field-' + (which === 'start' ? 'a' : 'b')).classList.add('searching');
   txt.style.display = 'none';
   input.style.display = 'flex';
   if (input.value.trim().length < 2) showPopular(which);
@@ -738,6 +899,7 @@ function deactivateFieldSearch() {
   const input = activeField === 'start' ? inputA : inputB;
   const txt = activeField === 'start' ? $('#txt-a') : $('#txt-b');
   const res = activeField === 'start' ? resA : resB;
+  $('#field-' + (activeField === 'start' ? 'a' : 'b')).classList.remove('searching');
   input.style.display = 'none';
   txt.style.display = '';
   res.classList.remove('shown');
@@ -745,13 +907,21 @@ function deactivateFieldSearch() {
 }
 
 $('#field-a').addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('.field-results')) return;
+  const t = e.target as HTMLElement;
+  if (t.closest('.field-results') || t.closest('.field-actions')) return;
   armField('start');
 });
 $('#field-b').addEventListener('click', (e) => {
-  if ((e.target as HTMLElement).closest('.field-results')) return;
+  const t = e.target as HTMLElement;
+  if (t.closest('.field-results') || t.closest('.field-actions')) return;
   armField('end');
 });
+
+// --- preferiti e rimozione del punto dai due campi
+favA.addEventListener('click', (e) => { e.stopPropagation(); toggleFav('start'); });
+favB.addEventListener('click', (e) => { e.stopPropagation(); toggleFav('end'); });
+clearA.addEventListener('click', (e) => { e.stopPropagation(); clearPoint('start'); });
+clearB.addEventListener('click', (e) => { e.stopPropagation(); clearPoint('end'); });
 
 let hintTimer = 0;
 function showHint(msg: string) {
@@ -1627,8 +1797,10 @@ function renderSummary() {
   renderWarnings(coords);
 }
 
-$('#sum-close').addEventListener('click', () => {
-  $('#summary').hidden = true;
+/** Nasconde il riepilogo e cancella la linea del percorso dalla mappa. */
+function clearRoute() {
+  const sheet = $('#summary');
+  if (sheet) sheet.hidden = true;
   (map.getSource('route') as any)?.setData(EMPTY);
   (map.getSource('route-alt') as any)?.setData(EMPTY);
   state.route = null;
@@ -1637,6 +1809,10 @@ $('#sum-close').addEventListener('click', () => {
   state.alt = null;
   delete summaryEl.dataset.altAuto;
   setSummaryCollapsed(false);
+}
+
+$('#sum-close').addEventListener('click', () => {
+  clearRoute();
 });
 
 // ------------------------------------------------------------------ controlli
@@ -1905,6 +2081,7 @@ $('#btn-theme').addEventListener('click', () => {
 });
 
 setArm('end');
+syncFavButtons();
 updateGo();
 
 // se il link contiene già un percorso, lo carico appena il grafo è pronto

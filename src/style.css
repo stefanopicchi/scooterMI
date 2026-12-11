@@ -150,6 +150,23 @@ body.navigating #city-label { display: none; }
 .field-results button small { display: block; color: var(--muted); font-size: 11.5px; }
 .field-results button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .field-results button.res-myloc { color: var(--route); font-weight: 600; }
+.res-group {
+  padding: 9px 12px 4px; color: var(--muted);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+}
+.res-empty { padding: 4px 12px 10px; color: var(--muted); font-size: 12.5px; }
+.res-fav {
+  display: flex; align-items: stretch; border-bottom: 1px solid var(--line);
+}
+.field-results .res-fav:last-child { border-bottom: 0; }
+.field-results .res-fav-main {
+  flex: 1; min-width: 0; width: auto; border-bottom: 0; padding: 10px 12px;
+}
+.field-results .res-fav-del {
+  flex: none; width: 40px; border: 0; border-bottom: 0; background: transparent;
+  color: var(--muted); font-size: 18px; cursor: pointer;
+}
+.field-results .res-fav-del:hover { color: var(--danger); background: transparent; }
 
 /* ---------------------------------------------------------------- avvisi */
 #hint {
@@ -195,12 +212,31 @@ body.navigating #city-label { display: none; }
 #btn-go { grid-area: go; }
 .field {
   position: relative;
-  display: flex; flex-direction: column; align-items: stretch; justify-content: center;
-  gap: 2px; min-width: 0;
-  background: var(--panel); border-radius: 12px; padding: 8px 12px 9px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label actions"
+    "main actions";
+  align-items: center; gap: 1px 6px; min-width: 0;
+  background: var(--panel); border-radius: 12px; padding: 8px 8px 9px 12px;
   box-shadow: var(--shadow); cursor: pointer; border: 2px solid transparent;
 }
 .field.armed { border-color: var(--route); }
+.field-main { grid-area: main; min-width: 0; display: flex; align-items: center; }
+.field-label { grid-area: label; }
+.field-actions {
+  grid-area: actions; display: none; align-items: center; gap: 1px;
+}
+.field.has-point .field-actions { display: flex; }
+.field.searching .field-btn.fav { display: none; }
+.field-btn {
+  width: 30px; height: 30px; border-radius: 8px; border: 0; padding: 0;
+  display: grid; place-items: center; background: transparent; color: var(--muted);
+  font: inherit; font-size: 17px; line-height: 1; cursor: pointer;
+}
+.field-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.field-btn.fav.on { color: var(--accent); }
+.field-btn.clear:hover { color: var(--danger); }
 .field .txt {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 13px; min-height: 18px; line-height: 18px;
