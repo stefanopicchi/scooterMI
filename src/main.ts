@@ -939,19 +939,23 @@ map.on('click', async (e) => {
   const which = state.arm;
   const fallback = localStreet(pt) || 'Punto sulla mappa';
 
-  // Stile Maps: dopo aver scelto la destinazione, usa la posizione
-  // corrente come partenza senza chiedere.
+  // Stile Maps: il punto scelto compare subito, poi arriva il GPS.
   if (which === 'end' && !state.start) {
-    const ok = await useMyLocationAsStart();
     setPoint('end', pt, fallback);
-    if (state.start && state.end) await compute();
-    else if (!ok) setArm('start');
+    refineAddress('end', pt, fallback);
+    void useMyLocationAsStart().then((ok) => {
+      if (!ok && !state.start) setArm('start');
+    });
     return;
   }
 
   setPoint(which, pt, fallback);
   if (state.start && state.end) await compute();
+  refineAddress(which, pt, fallback);
+});
 
+/** Sostituisce "Punto sulla mappa" con via e civico, senza sovrascrivere scelte successive. */
+function refineAddress(which: 'start' | 'end', pt: Pt, fallback: string) {
   const token = ++addressRequest;
   fetchNearestAddress(pt).then((addr) => {
     if (token !== addressRequest || !addr) return;
@@ -962,28 +966,58 @@ map.on('click', async (e) => {
     if (current !== fallback) return;
     setPointLabel(which, addr);
   });
-});
+}
 
 function updateGo() {
   const btn = $('#btn-go') as HTMLButtonElement;
   btn.disabled = !(state.start && state.end);
 }
 
-/** Ottiene la posizione GPS corrente (stile Maps: "dove sono"). */
-function getMyLocation(): Promise<Pt & { accuracy: number }> {
+// La barra A/B cambia altezza (ricerca aperta, testo su più righe): ne misuro
+// il bordo inferiore così riepilogo e navigazione partono sempre sotto di essa.
+const dockEl = $('#dock');
+function syncDockSpace() {
+  const bottom = Math.ceil(dockEl.getBoundingClientRect().bottom);
+  if (bottom > 0) document.documentElement.style.setProperty('--dock-bottom', bottom + 'px');
+}
+if ('ResizeObserver' in window) new ResizeObserver(syncDockSpace).observe(dockEl);
+window.addEventListener('resize', syncDockSpace);
+syncDockSpace();
+
+/** Stato del permesso di geolocalizzazione, se il browser lo espone. */
+async function geoPermission(): Promise<PermissionState | 'unknown'> {
+  try {
+    const p = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+    return p.state;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Ottiene la posizione GPS corrente (stile Maps: "dove sono").
+ * Su telefono il primo fix può richiedere 10-20 s: aspetto una posizione
+ * buona, poi uso la migliore disponibile. Non rifiuto subito una posizione
+ * discreta solo perché è arrivata dopo pochi secondi.
+ */
+function getMyLocation(onProgress?: (accuracy: number) => void): Promise<Pt & { accuracy: number }> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) { reject(new Error('GPS non disponibile')); return; }
 
     let best: (Pt & { accuracy: number }) | null = null;
     let watch: number | null = null;
     let settled = false;
-    let timer = 0;
+    let useBestTimer = 0;
+    let giveUpTimer = 0;
+    let coarseTimer = 0;
 
     const finish = (err?: unknown) => {
       if (settled) return;
       settled = true;
       if (watch != null) navigator.geolocation.clearWatch(watch);
-      window.clearTimeout(timer);
+      window.clearTimeout(useBestTimer);
+      window.clearTimeout(giveUpTimer);
+      window.clearTimeout(coarseTimer);
       if (best) resolve(best);
       else reject(err instanceof Error ? err : new Error('Posizione non disponibile'));
     };
@@ -992,33 +1026,56 @@ function getMyLocation(): Promise<Pt & { accuracy: number }> {
       const acc = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 9999;
       const fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: acc };
       if (!best || acc < best.accuracy) best = fix;
-      // appena la posizione è abbastanza precisa non aspetto oltre
-      if (acc <= 40) finish();
+      onProgress?.(acc);
+      // buona precisione: non serve continuare a scaldare il GPS
+      if (acc <= 60) finish();
+      // solo posizioni grossolane: concedo 6 s per affinare, poi uso la migliore
+      if (acc > 500 && !coarseTimer) coarseTimer = window.setTimeout(() => finish(), 6000);
     };
 
-    // maximumAge 0: mai una posizione vecchia (era la causa di punti sbagliati).
-    navigator.geolocation.getCurrentPosition(take, () => { /* aspetto il watch */ }, {
-      enableHighAccuracy: true, maximumAge: 0, timeout: 8000
-    });
-    watch = navigator.geolocation.watchPosition(take, (err) => {
-      if (!best) finish(err);
-    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+    const fail = (err: GeolocationPositionError) => {
+      // permesso negato: inutile aspettare, l'utente deve sbloccarlo
+      if (err.code === err.PERMISSION_DENIED) finish(new Error('Permesso posizione negato'));
+      // TIMEOUT / UNAVAILABLE: il watch può ancora arrivare, continuo ad attendere
+    };
 
-    // al massimo 5 s: uso la migliore posizione arrivata fino a qui
-    timer = window.setTimeout(() => finish(), 5000);
+    // watch + richiesta singola: su Android e iOS insieme sbloccano prima il fix
+    watch = navigator.geolocation.watchPosition(take, fail, {
+      enableHighAccuracy: true, maximumAge: 0, timeout: 25000
+    });
+    navigator.geolocation.getCurrentPosition(take, fail, {
+      enableHighAccuracy: true, maximumAge: 0, timeout: 25000
+    });
+
+    // dopo 15 s accetto il migliore fix arrivato (anche se non perfetto)…
+    useBestTimer = window.setTimeout(() => { if (best) finish(); }, 15000);
+    // …e oltre 30 s mi arrendo (GPS spento o posizione bloccata).
+    giveUpTimer = window.setTimeout(() => finish(new Error('GPS non disponibile')), 30000);
   });
 }
 
 /** Usa la posizione corrente come partenza (se disponibile) e calcola il percorso. */
 async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<boolean> {
   if (state.locating) return false;
+  const before = state[which];
   state.locating = true;
   const armBtn = $('#field-' + (which === 'start' ? 'a' : 'b'));
   armBtn.classList.add('armed');
-  showHint('Cerco la tua posizione…');
   try {
-    const fix = await getMyLocation();
+    if (await geoPermission() === 'denied') {
+      showHint('Posizione bloccata: abilita il permesso Posizione per ScooterMI nel browser.');
+      return false;
+    }
+
+    showHint('Cerco la tua posizione…');
+    const fix = await getMyLocation((acc) => {
+      if (acc <= 300) showHint(`GPS: precisione ±${Math.round(acc)} m…`);
+      else showHint(`GPS: segnale debole (±${Math.round(acc)} m)…`);
+    });
     state.myLoc = { lat: fix.lat, lon: fix.lon };
+
+    // se mentre aspettavo il GPS l'utente ha scelto un punto, rispetto la sua scelta
+    if (state[which] !== before) return true;
 
     // ScooterMI copre Milano: una posizione fuori città non è una partenza valida.
     if (haversine(CITY.lat, CITY.lng, fix.lat, fix.lon) > 25000) {
@@ -1026,8 +1083,8 @@ async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<b
       return false;
     }
     // Con un errore enorme il punto sarebbe fuorviante: meglio chiedere la mappa.
-    if (fix.accuracy > 300) {
-      showHint(`Posizione imprecisa (±${Math.round(fix.accuracy)} m): tocca la mappa per la partenza.`);
+    if (fix.accuracy > 500) {
+      showHint(`Posizione troppo imprecisa (±${Math.round(fix.accuracy)} m): tocca la mappa per la partenza.`);
       return false;
     }
 
@@ -1038,8 +1095,11 @@ async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<b
     if (state.start && state.end) await compute();
     else showHint('Seleziona ora l\'altro punto');
     return true;
-  } catch {
-    showHint('Impossibile ottenere la posizione; tocca la mappa.');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    showHint(/posizione bloccata|permesso/i.test(msg)
+      ? 'Posizione bloccata: consenti la Posizione per ScooterMI nelle impostazioni.'
+      : 'GPS non disponibile: attiva la posizione del telefono e riprova.');
     return false;
   } finally {
     state.locating = false;

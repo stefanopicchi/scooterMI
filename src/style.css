@@ -16,6 +16,9 @@
   --shadow: 0 6px 24px rgba(15, 23, 42, .16);
   --radius: 14px;
   --safe-b: env(safe-area-inset-bottom, 0px);
+  /* bordo inferiore misurato della barra A/B: evita che il riepilogo le si sovrapponga */
+  --dock-bottom: 240px;
+  --summary-bottom: calc(84px + var(--safe-b));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -251,10 +254,12 @@ body.navigating #city-label { display: none; }
 
 /* ---------------------------------------------------------------- riepilogo */
 #summary {
-  position: absolute; left: 12px; right: 12px; bottom: calc(84px + var(--safe-b)); z-index: 19;
+  position: absolute; left: 12px; right: 12px; bottom: var(--summary-bottom); z-index: 19;
   background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow);
   padding: 14px; display: grid; gap: 10px;
-  max-height: calc(100dvh - 220px - var(--safe-b)); overflow-y: auto;
+  /* non sale mai sopra la barra Partenza/Arrivo */
+  max-height: calc(100dvh - var(--dock-bottom) - var(--summary-bottom) - 8px);
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 .sum-head { display: flex; align-items: flex-start; justify-content: space-between; }
@@ -264,7 +269,10 @@ body.navigating #city-label { display: none; }
   box-shadow: none; background: transparent; color: var(--muted);
   font-size: 12px; font-weight: 600; white-space: nowrap;
 }
-#summary.collapsed { max-height: none; overflow: visible; }
+#summary.collapsed {
+  max-height: calc(100dvh - var(--dock-bottom) - var(--summary-bottom) - 8px);
+  overflow-y: auto;
+}
 #summary.collapsed > :not(.sum-head):not(#sum-alts):not(#sum-warn):not(#sum-notes):not(.sum-actions) { display: none; }
 #summary.collapsed .sum-actions { display: grid; grid-template-columns: 1fr; }
 #summary.collapsed #sum-save,
@@ -355,7 +363,7 @@ body.navigating #city-label { display: none; }
   position: absolute; left: 12px; right: 12px; bottom: calc(12px + var(--safe-b)); z-index: 21;
   background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow);
   padding: 12px 14px; display: grid; gap: 10px;
-  max-height: calc(100dvh - 150px - var(--safe-b)); overflow-y: auto;
+  max-height: calc(100dvh - var(--dock-bottom) - 24px - var(--safe-b)); overflow-y: auto;
   overscroll-behavior: contain;
 }
 .nav-head { display: flex; align-items: center; gap: 12px; }
@@ -498,6 +506,6 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
   #btn-north { bottom: 90px; left: 18px; right: auto; }
   #install { left: 18px; right: auto; width: 420px; top: 240px; }
   #dock { left: 18px; right: auto; width: 420px; top: 70px; }
-  #summary { left: 18px; right: auto; width: 420px; bottom: 96px; }
+  #summary { left: 18px; right: auto; width: 420px; --summary-bottom: 96px; }
   #nav { left: 18px; right: auto; width: 420px; bottom: 18px; }
 }
