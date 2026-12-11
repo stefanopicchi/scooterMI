@@ -122,7 +122,15 @@ const map: MlMap = new maplibregl.Map({
   attributionControl: { compact: true }
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
-map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), 'bottom-right');
+const geoControl = new maplibregl.GeolocateControl({ trackUserLocation: false });
+map.addControl(geoControl, 'bottom-right');
+// Il pulsante "dove sono" della mappa non deve solo mostrare il pallino blu:
+// la posizione trovata diventa la partenza del percorso.
+geoControl.on('geolocate', (e) => {
+  const c = (e as { coords?: GeolocationCoordinates }).coords;
+  if (!c) return;
+  applyMyLocation({ lat: c.latitude, lon: c.longitude, accuracy: c.accuracy });
+});
 
 // Bussola in alto a destra: la freccia punta sempre a nord, il tocco riporta
 // la mappa a nord su e senza inclinazione.
@@ -568,12 +576,21 @@ function addFavoritesSection(res: HTMLElement, which: 'start' | 'end') {
 
 /** Sceglie un punto dal menù: chiude la ricerca, imposta A/B e calcola. */
 async function pickFieldPoint(which: 'start' | 'end', label: string, lat: number, lon: number, zoom = 16) {
+  const hadStart = !!state.start;
   addressRequest++;
   map.flyTo({ center: [lon, lat], zoom });
   deactivateFieldSearch();
   setPoint(which, { lat, lon }, label);
-  if (state.start && state.end) await compute();
-  else showHint('Seleziona ora l\'altro punto');
+  if (state.start && state.end) { await compute(); return; }
+
+  // Stile Maps: scelta la destinazione, la partenza è la posizione attuale.
+  if (which === 'end' && !hadStart) {
+    const ok = await useMyLocationAsStart();
+    if (!ok && !state.start) setArm('start');
+    return;
+  }
+
+  showHint('Seleziona ora l\'altro punto');
 }
 
 /** Aggiunge una voce ai suggerimenti del field A/B. */
@@ -984,13 +1001,20 @@ if ('ResizeObserver' in window) new ResizeObserver(syncDockSpace).observe(dockEl
 window.addEventListener('resize', syncDockSpace);
 syncDockSpace();
 
-/** Stato del permesso di geolocalizzazione, se il browser lo espone. */
-async function geoPermission(): Promise<PermissionState | 'unknown'> {
-  try {
-    const p = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
-    return p.state;
-  } catch {
-    return 'unknown';
+/** Rende utilizzabile come partenza la posizione mostrata dal pallino blu. */
+function applyMyLocation(fix: Pt & { accuracy?: number }) {
+  state.myLoc = { lat: fix.lat, lon: fix.lon };
+  if (state.start) return; // una partenza scelta dall'utente ha la precedenza
+
+  const acc = fix.accuracy ?? 9999;
+  const label = acc > 120
+    ? `Posizione attuale (±${Math.round(acc)} m)`
+    : 'Posizione attuale';
+  setPoint('start', { lat: fix.lat, lon: fix.lon }, label);
+  if (state.end) compute().catch(() => {});
+  else {
+    setArm('end');
+    showHint('Posizione impostata: scegli la destinazione');
   }
 }
 
@@ -1062,11 +1086,6 @@ async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<b
   const armBtn = $('#field-' + (which === 'start' ? 'a' : 'b'));
   armBtn.classList.add('armed');
   try {
-    if (await geoPermission() === 'denied') {
-      showHint('Posizione bloccata: abilita il permesso Posizione per ScooterMI nel browser.');
-      return false;
-    }
-
     showHint('Cerco la tua posizione…');
     const fix = await getMyLocation((acc) => {
       if (acc <= 300) showHint(`GPS: precisione ±${Math.round(acc)} m…`);
