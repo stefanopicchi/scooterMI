@@ -410,15 +410,14 @@ function norm(s: string) {
 
 let searchTimer = 0;
 let searchAbort: AbortController | null = null;
+let searchToken = 0;
 let activeField: 'start' | 'end' | null = null;
 
-async function photonAddress(query: string) {
-  const ctrl = new AbortController();
-  const timer = window.setTimeout(() => ctrl.abort(), 7000);
+async function photonAddress(query: string, signal?: AbortSignal) {
   try {
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6`,
-      { signal: ctrl.signal, headers: { Accept: 'application/json' } }
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lat=45.4642&lon=9.19&bbox=9.0,45.38,9.35,45.56`,
+      { signal, headers: { Accept: 'application/json' } }
     );
     if (!res.ok) return [];
     const data = await res.json() as {
@@ -437,9 +436,45 @@ async function photonAddress(query: string) {
     });
   } catch {
     return [];
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/** Aggiunge una voce ai suggerimenti del field A/B. */
+function addFieldResult(
+  res: HTMLElement,
+  which: 'start' | 'end',
+  r: { label: string; sub?: string; lat: number; lon: number; zoom?: number }
+) {
+  const b = document.createElement('button');
+  b.textContent = r.label;
+  if (r.sub) {
+    const s = document.createElement('small');
+    s.textContent = r.sub;
+    b.appendChild(s);
+  }
+  b.addEventListener('click', async () => {
+    addressRequest++;
+    map.flyTo({ center: [r.lon, r.lat], zoom: r.zoom ?? 16 });
+    deactivateFieldSearch();
+    setPoint(which, { lat: r.lat, lon: r.lon }, r.label);
+    if (state.start && state.end) await compute();
+    else showHint('Seleziona ora l\'altro punto');
+  });
+  res.appendChild(b);
+}
+
+/** Suggerimenti immediati all'apertura del campo: i luoghi più cercati. */
+const POPULAR_POIS = ['Duomo', 'Stazione Centrale', 'Castello Sforzesco', 'Navigli', 'Porta Nuova', 'San Siro'];
+
+function showPopular(which: 'start' | 'end') {
+  if (activeField !== which) return;
+  const res = which === 'start' ? resA : resB;
+  res.innerHTML = '';
+  for (const name of POPULAR_POIS) {
+    const p = POIS.find((x) => x.name === name);
+    if (p) addFieldResult(res, which, { label: p.name, sub: 'luogo', lat: p.lat, lon: p.lon, zoom: 15 });
+  }
+  res.classList.add('shown');
 }
 
 inputA.addEventListener('input', () => {
@@ -452,29 +487,44 @@ inputB.addEventListener('input', () => {
 });
 
 async function runFieldSearch(which: 'start' | 'end', v: string) {
+  const token = ++searchToken;
+  const res = which === 'start' ? resA : resB;
+
+  // una nuova ricerca invalida quella precedente (comprese le chiamate Photon)
+  if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+
   if (v.length < 2) {
-    const res = which === 'start' ? resA : resB;
-    res.hidden = true;
+    showPopular(which);
     return;
   }
 
   if (!state.index) {
     // serve il grafo: lo scarico, poi rilancio la ricerca con lo stesso termine
-    const res = which === 'start' ? resA : resB;
     res.innerHTML = '<button disabled style="color:var(--muted)">Caricamento…</button>';
-    res.hidden = false;
-    await ensureGraph();
+    res.classList.add('shown');
+    try {
+      await ensureGraph();
+    } catch {
+      if (token === searchToken) {
+        res.innerHTML = '<button disabled style="color:var(--muted)">Mappa non caricata</button>';
+      }
+      return;
+    }
+    if (token !== searchToken) return;
     return runFieldSearch(which, v);
   }
 
-  // cancella eventuali chiamate Photon ancora in volo
-  if (searchAbort) { searchAbort.abort(); searchAbort = null; }
+  // cancella eventuali chiamate Photon ancora in volo (già fatto sopra)
+
+  // "via torino 12" deve trovare anche la via "Via Torino" del grafo
+  const streetV = v.replace(/\s+\d+[a-z]?\s*$/i, '').trim();
+  const needle = streetV.length >= 2 ? streetV : v;
 
   const hits = state.index
-    .filter((x) => norm(x.name).includes(v))
+    .filter((x) => norm(x.name).includes(needle))
     .sort((a, b) => {
-      const sa = norm(a.name).startsWith(v) ? 0 : 1;
-      const sb = norm(b.name).startsWith(v) ? 0 : 1;
+      const sa = norm(a.name).startsWith(needle) ? 0 : 1;
+      const sb = norm(b.name).startsWith(needle) ? 0 : 1;
       if (sa !== sb) return sa - sb;
       // un luogo noto vale più di una via con lo stesso nome
       if (!!a.poi !== !!b.poi) return a.poi ? -1 : 1;
@@ -482,28 +532,20 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
     })
     .slice(0, 6);
 
-  const res = which === 'start' ? resA : resB;
   res.innerHTML = '';
   let any = false;
+  const seenLabels = new Set<string>();
 
   for (const h of hits) {
-    const b = document.createElement('button');
-    b.textContent = h.name;
-    if (h.poi) {
-      const s = document.createElement('small');
-      s.textContent = 'luogo';
-      b.appendChild(s);
-    }
-    b.addEventListener('click', async () => {
-      const pt = { lat: h.lat, lon: h.lon };
-      addressRequest++;
-      map.flyTo({ center: [h.lon, h.lat], zoom: 15 });
-      deactivateFieldSearch();
-      setPoint(which, pt, h.name);
-      if (state.start && state.end) await compute();
-      else showHint('Seleziona ora l\'altro punto');
+    if (seenLabels.has(h.name)) continue;
+    seenLabels.add(h.name);
+    addFieldResult(res, which, {
+      label: h.name,
+      sub: h.poi ? 'luogo' : undefined,
+      lat: h.lat,
+      lon: h.lon,
+      zoom: h.poi ? 15 : 16
     });
-    res.appendChild(b);
     any = true;
   }
 
@@ -511,28 +553,28 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   if (/\d/.test(v)) {
     const ctrl = new AbortController();
     searchAbort = ctrl;
-    const found = await photonAddress(v);
-    if (!ctrl.signal.aborted) {
+    const timer = window.setTimeout(() => ctrl.abort(), 7000);
+    let found: Awaited<ReturnType<typeof photonAddress>> = [];
+    try {
+      found = await photonAddress(v, ctrl.signal);
+    } finally {
+      window.clearTimeout(timer);
+    }
+    if (searchAbort === ctrl) searchAbort = null;
+    if (!ctrl.signal.aborted && token === searchToken) {
       for (const a of found) {
-        const b = document.createElement('button');
-        b.textContent = a.label;
-        const s = document.createElement('small');
-        s.textContent = a.city || 'Milano';
-        b.appendChild(s);
-        b.addEventListener('click', async () => {
-          const pt = { lat: a.lat, lon: a.lon };
-          addressRequest++;
-          map.flyTo({ center: [a.lon, a.lat], zoom: 16 });
-          deactivateFieldSearch();
-          setPoint(which, pt, a.label);
-          if (state.start && state.end) await compute();
-          else showHint('Seleziona ora l\'altro punto');
+        if (seenLabels.has(a.label)) continue;
+        seenLabels.add(a.label);
+        addFieldResult(res, which, {
+          label: a.label,
+          sub: a.city || 'Milano',
+          lat: a.lat,
+          lon: a.lon,
+          zoom: 16
         });
-        res.appendChild(b);
         any = true;
       }
     }
-    searchAbort = null;
   }
 
   if (!any) {
@@ -646,25 +688,27 @@ async function fetchNearestAddress(pt: Pt): Promise<string | null> {
   }
 }
 
-function armField(which: 'start' | 'end') {
+function setArm(which: 'start' | 'end') {
   state.arm = which;
   $('#field-a').classList.toggle('armed', which === 'start');
   $('#field-b').classList.toggle('armed', which === 'end');
-  // Attiva la ricerca direttamente dentro il riquadro cliccato
-  activateFieldSearch(which);
+}
+
+function armField(which: 'start' | 'end') {
+  setArm(which);
+  if (activeField !== which) activateFieldSearch(which);
   showHint(which === 'start' ? 'Cerca la partenza o tocca la mappa (A)' : 'Cerca la destinazione o tocca la mappa (B)');
 }
 
 function activateFieldSearch(which: 'start' | 'end') {
-  activeField = which;
   const input = which === 'start' ? inputA : inputB;
   const txt = which === 'start' ? $('#txt-a') : $('#txt-b');
-  const res = which === 'start' ? resA : resB;
+  if (activeField !== which) input.value = '';
+  activeField = which;
   txt.style.display = 'none';
   input.style.display = 'flex';
-  input.value = '';
+  if (input.value.trim().length < 2) showPopular(which);
   input.focus();
-  res.classList.remove('shown');
 }
 
 function deactivateFieldSearch() {
@@ -678,8 +722,14 @@ function deactivateFieldSearch() {
   activeField = null;
 }
 
-$('#field-a').addEventListener('click', () => armField('start'));
-$('#field-b').addEventListener('click', () => armField('end'));
+$('#field-a').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('.field-results')) return;
+  armField('start');
+});
+$('#field-b').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('.field-results')) return;
+  armField('end');
+});
 
 let hintTimer = 0;
 function showHint(msg: string) {
@@ -700,9 +750,10 @@ map.on('click', async (e) => {
   // Stile Maps: dopo aver scelto la destinazione, usa la posizione
   // corrente come partenza senza chiedere.
   if (which === 'end' && !state.start) {
-    await useMyLocationAsStart();
+    const ok = await useMyLocationAsStart();
     setPoint('end', pt, fallback);
     if (state.start && state.end) await compute();
+    else if (!ok) setArm('start');
     return;
   }
 
@@ -727,31 +778,76 @@ function updateGo() {
 }
 
 /** Ottiene la posizione GPS corrente (stile Maps: "dove sono"). */
-function getMyLocation(): Promise<Pt> {
+function getMyLocation(): Promise<Pt & { accuracy: number }> {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) { reject(new Error('GPS non disponibile')); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      (err) => reject(err),
-      { enableHighAccuracy: true, maximumAge: 60000, timeout: 15000 }
-    );
+
+    let best: (Pt & { accuracy: number }) | null = null;
+    let watch: number | null = null;
+    let settled = false;
+    let timer = 0;
+
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (watch != null) navigator.geolocation.clearWatch(watch);
+      window.clearTimeout(timer);
+      if (best) resolve(best);
+      else reject(err instanceof Error ? err : new Error('Posizione non disponibile'));
+    };
+
+    const take = (pos: GeolocationPosition) => {
+      const acc = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 9999;
+      const fix = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: acc };
+      if (!best || acc < best.accuracy) best = fix;
+      // appena la posizione è abbastanza precisa non aspetto oltre
+      if (acc <= 40) finish();
+    };
+
+    // maximumAge 0: mai una posizione vecchia (era la causa di punti sbagliati).
+    navigator.geolocation.getCurrentPosition(take, () => { /* aspetto il watch */ }, {
+      enableHighAccuracy: true, maximumAge: 0, timeout: 8000
+    });
+    watch = navigator.geolocation.watchPosition(take, (err) => {
+      if (!best) finish(err);
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+
+    // al massimo 5 s: uso la migliore posizione arrivata fino a qui
+    timer = window.setTimeout(() => finish(), 5000);
   });
 }
 
 /** Usa la posizione corrente come partenza (se disponibile) e calcola il percorso. */
-async function useMyLocationAsStart(which: 'start' | 'end' = 'start') {
-  if (state.locating) return;
+async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<boolean> {
+  if (state.locating) return false;
   state.locating = true;
   const armBtn = $('#field-' + (which === 'start' ? 'a' : 'b'));
   armBtn.classList.add('armed');
   try {
-    const pt = await getMyLocation();
-    state.myLoc = pt;
-    setPoint(which, pt, 'Dove sono');
+    const fix = await getMyLocation();
+    state.myLoc = { lat: fix.lat, lon: fix.lon };
+
+    // ScooterMI copre Milano: una posizione fuori città non è una partenza valida.
+    if (haversine(CITY.lat, CITY.lng, fix.lat, fix.lon) > 25000) {
+      showHint('Sei fuori da Milano: tocca la mappa per scegliere la partenza.');
+      return false;
+    }
+    // Con un errore enorme il punto sarebbe fuorviante: meglio chiedere la mappa.
+    if (fix.accuracy > 300) {
+      showHint(`Posizione imprecisa (±${Math.round(fix.accuracy)} m): tocca la mappa per la partenza.`);
+      return false;
+    }
+
+    const label = fix.accuracy > 120
+      ? `Posizione attuale (±${Math.round(fix.accuracy)} m)`
+      : 'Posizione attuale';
+    setPoint(which, { lat: fix.lat, lon: fix.lon }, label);
     if (state.start && state.end) await compute();
     else showHint('Seleziona ora l\'altro punto');
+    return true;
   } catch {
     showHint('Impossibile ottenere la posizione; tocca la mappa.');
+    return false;
   } finally {
     state.locating = false;
     armBtn.classList.remove('armed');
@@ -919,9 +1015,6 @@ function setRoute(r: RouteResult, fit = false) {
   state.lastCoords = coords;
   drawRoute(g, coords, r);
   renderSummary();
-  syncHash();
-  // Nascondo la barra di ricerca: ora c'è il riepilogo del percorso
-  $('#searchbar').style.display = 'none';
 
   if (fit) fitRoute(coords);
 }
@@ -995,16 +1088,9 @@ async function startNavigation() {
   const coords = state.lastCoords;
   if (live.active || !g || !r || !coords) return;
 
-  // Stile Maps: parto dalla posizione GPS corrente, non dal punto toccato.
-  let myLoc: Pt | null = state.myLoc ?? state.start ?? null;
-  try {
-    const pos = await getMyLocation();
-    myLoc = pos;
-    state.myLoc = pos;
-  } catch {
-    // Se non c'è GPS, uso la partenza impostata (o il primo punto del percorso).
-  }
-  if (!myLoc) myLoc = { lat: coords[0][1], lon: coords[0][0] };
+  // Stile Maps: parto dalla posizione GPS corrente (o dall'ultima nota).
+  // Il watch qui sotto porta subito il primo fix e aggiorna mappa e puntino.
+  const myLoc: Pt = state.myLoc ?? state.start ?? { lat: coords[0][1], lon: coords[0][0] };
 
   live.active = true;
   live.follow = true;
@@ -1594,7 +1680,6 @@ euroSel.addEventListener('change', () => {
   localStorage.setItem('euro', state.euro);
   updateEuroHint();
   if (state.lastCoords) renderWarnings(state.lastCoords);
-  if (state.route) syncHash();
 });
 
 syncEuro();
@@ -1646,6 +1731,14 @@ function applyHash(): boolean {
   const a = pt(p.get('a')), b = pt(p.get('b'));
   if (!a || !b) return false;
 
+  // Un link salvato con la partenza GPS di una sessione precedente non deve
+  // riproporre una posizione vecchia: meglio ripartire dalla posizione reale.
+  const al = p.get('al') || '';
+  if (/^(posizione attuale|dove sono)/i.test(al)) {
+    history.replaceState(null, '', location.pathname + location.search);
+    return false;
+  }
+
   const v = p.get('v');
   if (v === 'cc50' || v === 'cc125plus') { state.vehicle = v; syncSeg('#seg-vehicle', 'v', v); }
   const pv = p.get('p');
@@ -1664,7 +1757,10 @@ function applyHash(): boolean {
 
   setPoint('start', a, p.get('al') || undefined);
   setPoint('end', b, p.get('bl') || undefined);
-  armField('end');
+  setArm('end');
+  // Il percorso resta condivisibile col tasto Condividi, ma non viene
+  // ripristinato automaticamente alla riapertura dell'app.
+  history.replaceState(null, '', location.pathname + location.search);
   return true;
 }
 
@@ -1704,7 +1800,7 @@ function renderSaved() {
       syncEuro();
       setPoint('start', s.a, s.al || undefined);
       setPoint('end', s.b, s.bl || undefined);
-      armField('end');
+      setArm('end');
       compute().catch(() => {});
     });
 
@@ -1785,7 +1881,7 @@ $('#btn-theme').addEventListener('click', () => {
   map.setStyle(STYLE_URL[state.theme]);
 });
 
-armField('end');
+setArm('end');
 updateGo();
 
 // se il link contiene già un percorso, lo carico appena il grafo è pronto

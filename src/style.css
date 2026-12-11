@@ -121,9 +121,10 @@ body.navigating #city-label { display: none; }
 /* ---------------------------------------------------------------- ricerca integrata nei field A/B */
 .field input.search-input {
   display: none;
-  flex: 1; min-width: 0;
-  border: 0; border-radius: 8px; padding: 6px 10px;
-  font: inherit; font-size: 13px; background: var(--bg); color: var(--ink);
+  width: 100%; min-width: 0; box-sizing: border-box;
+  border: 0; border-radius: 8px; padding: 4px 8px;
+  /* 16px evita lo zoom automatico di Safari quando si apre la tastiera */
+  font: inherit; font-size: 16px; background: var(--bg); color: var(--ink);
   outline: none;
 }
 .field input.search-input:focus {
@@ -159,7 +160,7 @@ body.navigating #city-label { display: none; }
 }
 
 #install {
-  position: absolute; top: 114px; left: 12px; right: 12px; z-index: 18;
+  position: absolute; top: 240px; left: 12px; right: 12px; z-index: 18;
   display: flex; align-items: center; gap: 10px;
   background: var(--panel); border-radius: 12px; box-shadow: var(--shadow);
   padding: 9px 10px;
@@ -181,36 +182,32 @@ body.navigating #city-label { display: none; }
 /* ---------------------------------------------------------------- dock (barra percorso in alto, stile Maps) */
 #dock {
   position: absolute; left: 12px; right: 12px; top: 70px; z-index: 20;
-  display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "a"
+    "b"
+    "go";
+  gap: 6px;
 }
+#field-a { grid-area: a; }
+#field-b { grid-area: b; }
+#btn-go { grid-area: go; }
 .field {
   position: relative;
-  display: flex; align-items: center; gap: 8px; min-width: 0;
-  background: var(--panel); border-radius: 12px; padding: 10px 12px;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: center;
+  gap: 2px; min-width: 0;
+  background: var(--panel); border-radius: 12px; padding: 8px 12px 9px;
   box-shadow: var(--shadow); cursor: pointer; border: 2px solid transparent;
 }
 .field.armed { border-color: var(--route); }
-.field .myloc-btn {
-  flex: none; width: 30px; height: 30px; border-radius: 8px;
-  border: 1px solid var(--line); background: var(--panel);
-  color: var(--ink); font-size: 16px; cursor: pointer;
-  display: grid; place-items: center;
-}
-.field .myloc-btn:active { transform: scale(.95); }
 .field .txt {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font-size: 13px;
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: 13px; min-height: 18px; line-height: 18px;
 }
 .field.filled .txt { color: var(--ink); font-weight: 600; }
-.badge {
-  flex: none; width: 22px; height: 22px; border-radius: 50%;
-  display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff;
-}
-.badge.a { background: var(--accent); }
-.badge.b { background: var(--danger); }
 
 #btn-go {
-  border: 0; border-radius: 12px; padding: 0 18px; font: inherit; font-weight: 700;
+  border: 0; border-radius: 12px; padding: 9px 18px; font: inherit; font-weight: 700;
   background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow); cursor: pointer;
 }
 #btn-go:disabled { opacity: .45; cursor: default; }
@@ -350,7 +347,6 @@ body.navigating #city-label { display: none; }
 #nav-stop { background: var(--danger); color: #fff; }
 
 body.navigating #summary,
-body.navigating #searchbar,
 body.navigating #install { display: none; }
 body.navigating .maplibregl-ctrl-bottom-right { display: none; }
 body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
@@ -462,10 +458,9 @@ body.navigating #hint { bottom: calc(250px + var(--safe-b)); }
 
 @media (min-width: 720px) {
   #bar { padding: 14px 18px; }
-  #searchbar { left: 18px; right: auto; width: 380px; top: 70px; }
   #btn-north { bottom: 90px; right: 18px; }
-  #install { left: 18px; right: auto; width: 420px; top: 122px; }
-  #dock { left: 18px; right: 18px; top: 70px; }
+  #install { left: 18px; right: auto; width: 420px; top: 240px; }
+  #dock { left: 18px; right: auto; width: 420px; top: 70px; }
   #summary { left: 18px; right: auto; width: 420px; bottom: 96px; }
   #nav { left: 18px; right: auto; width: 420px; bottom: 18px; }
 }
