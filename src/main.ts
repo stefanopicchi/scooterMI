@@ -463,6 +463,21 @@ function addFieldResult(
   res.appendChild(b);
 }
 
+/** Voce fissa in cima alla partenza: usa la posizione GPS come punto A. */
+function addMyLocationResult(res: HTMLElement, which: 'start' | 'end') {
+  const b = document.createElement('button');
+  b.className = 'res-myloc';
+  b.textContent = 'La mia posizione';
+  const s = document.createElement('small');
+  s.textContent = 'usa il GPS';
+  b.appendChild(s);
+  b.addEventListener('click', async () => {
+    deactivateFieldSearch();
+    await useMyLocationAsStart(which);
+  });
+  res.appendChild(b);
+}
+
 /** Suggerimenti immediati all'apertura del campo: i luoghi più cercati. */
 const POPULAR_POIS = ['Duomo', 'Stazione Centrale', 'Castello Sforzesco', 'Navigli', 'Porta Nuova', 'San Siro'];
 
@@ -470,6 +485,7 @@ function showPopular(which: 'start' | 'end') {
   if (activeField !== which) return;
   const res = which === 'start' ? resA : resB;
   res.innerHTML = '';
+  if (which === 'start') addMyLocationResult(res, which);
   for (const name of POPULAR_POIS) {
     const p = POIS.find((x) => x.name === name);
     if (p) addFieldResult(res, which, { label: p.name, sub: 'luogo', lat: p.lat, lon: p.lon, zoom: 15 });
@@ -535,6 +551,12 @@ async function runFieldSearch(which: 'start' | 'end', v: string) {
   res.innerHTML = '';
   let any = false;
   const seenLabels = new Set<string>();
+
+  // la posizione attuale resta sempre la prima voce della partenza
+  if (which === 'start') {
+    addMyLocationResult(res, which);
+    any = true;
+  }
 
   for (const h of hits) {
     if (seenLabels.has(h.name)) continue;
@@ -823,6 +845,7 @@ async function useMyLocationAsStart(which: 'start' | 'end' = 'start'): Promise<b
   state.locating = true;
   const armBtn = $('#field-' + (which === 'start' ? 'a' : 'b'));
   armBtn.classList.add('armed');
+  showHint('Cerco la tua posizione…');
   try {
     const fix = await getMyLocation();
     state.myLoc = { lat: fix.lat, lon: fix.lon };
